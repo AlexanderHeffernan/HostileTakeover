@@ -40,7 +40,7 @@ test('staff earn only at desks, higher floors pay more, and recruiting brings st
   run(g, 15)
   assert.equal(s.staff, 1) // every desk is taken
   assert.match(notRecruiting(s)!, /desk/)
-  build(g, 'frame', 1, 1); build(g, 'frame', 2, 1)
+  build(g, 'frame', 2, 1)
   build(g, 'cubicles', 1, 2)
   // The clock waited at zero with the desks full, so the first new desk fills at once; the next takes RECRUIT seconds.
   run(g, 0.1)
@@ -67,7 +67,7 @@ test('every room of a kind costs more than the last, so staff are free but space
 test('a destroyed room brings down what it held up, and its staff with it', () => {
   const g = rich()
   const s = g.sides.blue
-  build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, 'recruiting', 2, 1)
+  build(g, 'frame', 0, 1); build(g, 'recruiting', 1, 1)
   build(g, 'cubicles', 0, 2)
   build(g, 'frame', 0, 3)
   s.staff = 3
@@ -99,7 +99,9 @@ test('each attack is stopped by its own wall fixture, and only that one', () => 
   // Blue fires one kind at a time at a red tower whose floor 1 wears one fixture; count what gets through.
   const through = (attack: Kind, fixture: Kind | null) => {
     const g = rich()
-    build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, attack, 2, 1)
+    const w = KINDS[attack].w
+    for (let c = 0; c < 3 - w; c++) build(g, 'frame', c, 1)
+    build(g, attack, 3 - w, 1)
     for (const r of [1, 2]) for (const c of [0, 1, 2]) build(g, 'frame', c, r, 'red')
     if (fixture) for (const r of [0, 1, 2]) assert.equal(act(g, 'red', { k: 'build', what: fixture, c: 0, r }), null)
     g.t = OPEN_AT
@@ -137,9 +139,9 @@ test('towers have no height limit', () => {
 
 test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and staff move to those desks', () => {
   const g = rich(), s = g.sides.blue
-  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
+  build(g, 'recruiting', 0, 1); build(g, 'frame', 2, 1)
   build(g, 'cubicles', 1, 2) // cells 1-2 on floor 2
-  build(g, 'recruiting', 0, 2)
+  build(g, 'frame', 0, 2)
   run(g, 0.1) // a desk is free, so recruiting brings someone in at once
   // Two staff: the floor-2 cubicle desks outrank the lobby desk.
   assert.equal(income(s), 2 * deskRate(2))
@@ -180,11 +182,11 @@ test('the mailroom unlocks after three break rooms, and stays unlocked when they
 test('each recruiting room looks after a fixed number of staff, so growing needs more of them', () => {
   const g = rich(), s = g.sides.blue
   for (let r = 1; r <= 8; r++) build(g, 'cubicles', 0, r) // 16 desks
-  build(g, 'recruiting', 2, 1)
+  build(g, 'recruiting', 0, 9)
   run(g, 200)
   assert.equal(s.staff, 1 + HR_CAP)
   assert.match(notRecruiting(s)!, /HR is full/)
-  build(g, 'frame', 2, 2); build(g, 'recruiting', 2, 3)
+  build(g, 'recruiting', 0, 10)
   run(g, 200)
   assert.equal(s.staff, 1 + 2 * HR_CAP)
 })
@@ -214,7 +216,7 @@ test('rooms are cheaper while your tower is well behind', () => {
 test('a targeted rival room takes the fire of every mailroom that can reach it', () => {
   const g = rich()
   for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
-  build(g, 'mailroom', 2, 2); build(g, 'mailroom', 1, 2)
+  build(g, 'mailroom', 1, 2); build(g, 'breakroom', 0, 2)
   for (const c of [0, 1, 2]) build(g, 'frame', c, 1, 'red')
   const front = at(g.sides.red, 0, 1)! // the frame facing blue, open to the sky
   front.hp = 1e9
@@ -229,7 +231,7 @@ test('a targeted rival room takes the fire of every mailroom that can reach it',
 test('a copy center fires at three floors, and a server farm covers all three where a firewall covers one', () => {
   const hits = (fixture: Kind | null) => {
     const g = rich()
-    build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, 'frame', 2, 1); build(g, 'frame', 0, 2); build(g, 'frame', 1, 2); build(g, 'copycenter', 2, 2)
+    build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, 'frame', 2, 1); build(g, 'frame', 0, 2); build(g, 'copycenter', 1, 2)
     for (const r of [1, 2, 3]) for (const c of [0, 1, 2]) build(g, 'frame', c, r, 'red')
     if (fixture) build(g, fixture, 0, 2, 'red')
     for (const o of g.sides.red.rooms) o.hp = 1e9

@@ -12,19 +12,19 @@ export type Kind = 'lobby' | 'frame' | 'cubicles' | 'coffee' | 'recruiting' | 'p
 // A wall fixture bolts onto the outside of the tower's facing wall, one per floor, instead of filling cells.
 export interface KindInfo { name: string; w: number; cost: number; hp: number; desks: number; blurb: string; wall?: true }
 export const KINDS: Record<Kind, KindInfo> = {
-  lobby: { name: 'Lobby', w: 3, cost: 0, hp: 600, desks: 1, blurb: 'Your headquarters. Lose it and you lose the company.' },
-  frame: { name: 'Steel Frame', w: 1, cost: 15, hp: 60, desks: 0, blurb: 'Cheap and empty. Holds up the floors above it.' },
-  cubicles: { name: 'Cubicles', w: 2, cost: 60, hp: 120, desks: 2, blurb: 'Two desks. Staff at a desk earn cash, more the higher the floor.' },
-  coffee: { name: 'Coffee Room', w: 1, cost: 70, hp: 80, desks: 0, blurb: 'Staff in the rooms around it work 50% harder.' },
-  recruiting: { name: 'Recruiting', w: 1, cost: 80, hp: 100, desks: 0, blurb: 'Brings in a new member of staff whenever a desk is free. More rooms, faster.' },
-  copycenter: { name: 'Copy Center', w: 1, cost: 160, hp: 120, desks: 0, blurb: 'Three copiers at once: paper straight across this floor and the floors above and below.' },
-  printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A jammed copier sprays paper straight across at the rival room on the same floor.' },
-  breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, blurb: 'A rigged vending machine lobs snacks in an arc at the facing side of the rival tower.' },
-  mailroom: { name: 'Mailroom', w: 1, cost: 130, hp: 100, desks: 0, blurb: 'Sends parcel drones that fly over the rival tower and dive onto any room.' },
-  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'A wall of fire on the outside of one floor. Burns up every sheet of paper fired at that floor.' },
-  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'A firewall that burns up paper on its floor and the floors above and below.' },
-  washer: { name: 'Window Washer', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Hangs off the facing wall and gets in the way of snacks and drones near his floor. Needs a moment to recover after each one.' },
-  jammer: { name: 'Signal Jammer', w: 1, cost: 120, hp: 0, desks: 0, wall: true, blurb: 'Knocks drones and snacks out of the sky anywhere near your tower.' },
+  lobby: { name: 'Lobby', w: 3, cost: 0, hp: 600, desks: 1, blurb: 'Your HQ. Lose it and you lose.' },
+  frame: { name: 'Steel Frame', w: 1, cost: 15, hp: 60, desks: 0, blurb: 'Cheap. Holds up the floors above.' },
+  cubicles: { name: 'Cubicles', w: 2, cost: 60, hp: 120, desks: 2, blurb: '2 desks. Staff here earn cash, more on higher floors.' },
+  coffee: { name: 'Coffee Room', w: 1, cost: 70, hp: 80, desks: 0, blurb: 'Desks next to it earn 50% more.' },
+  recruiting: { name: 'Recruiting', w: 2, cost: 80, hp: 140, desks: 0, blurb: 'Brings in free staff, up to 8 per room.' },
+  copycenter: { name: 'Copy Center', w: 2, cost: 160, hp: 160, desks: 0, blurb: 'Fires paper across 3 floors at once.' },
+  printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'Fires paper straight across its floor.' },
+  breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, blurb: 'Lobs snacks at the rival tower.' },
+  mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, blurb: 'Sends drones that dive onto any room.' },
+  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Burns paper fired at this floor.' },
+  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'Burns paper fired at 3 floors.' },
+  washer: { name: 'Window Washer', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Blocks snacks and drones near his floor.' },
+  jammer: { name: 'Signal Jammer', w: 1, cost: 120, hp: 0, desks: 0, wall: true, blurb: 'Shoots down snacks and drones near your tower.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'copycenter', 'breakroom', 'mailroom']
 export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...ATTACKS, 'firewall', 'serverfarm', 'washer', 'jammer']
@@ -38,7 +38,7 @@ export const DESK_RATE = 2 // cash per second for a staffed desk on the ground f
 export const FLOOR_BONUS = 0.1 // each floor up pays this much more, as a share of the ground rate
 export const COFFEE = 0.5 // extra pay for desks in a room touching a coffee room's 3x3 block; several coffee rooms don't stack
 export const RECRUIT = 10 // seconds per new hire for one recruiting room; n rooms bring someone in every RECRUIT / n
-export const HR_CAP = 6 // staff each recruiting room looks after; past that, recruiting stops until you build another
+export const HR_CAP = 8 // staff each recruiting room looks after; past that, recruiting stops until you build another
 export const OPEN_AT = 90 // seconds of calm before the opening bell: until then attack rooms can't be built
 export const INSURANCE = 0.5 // share of what a room cost that comes back when it is destroyed
 export const BAILOUT = { floors: 3, off: 0.2 } // rooms cost this much less while your tower is this many floors shorter
@@ -50,8 +50,8 @@ export const DRONE = { reload: 6, dmg: 55, speed: 95, cruise: 40 } // cruise: px
 export const WASHER = { reset: 2 }
 export const JAM = { reload: 2, reach: 128 } // reach: px beyond the tower's sides (two cells) a jammer covers, at any height
 export const WALL_W = 24 // how far a wall fixture sticks out from the tower, in px
-/** Where shots leave a weapon room, in px inside its unflipped 64x64 art (it faces right). */
-export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [63, 32], breakroom: [63, 15], mailroom: [60, 33] }
+/** Where shots leave a weapon room, in px inside its unflipped art (it faces right). */
+export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [127, 36], breakroom: [63, 15], mailroom: [127, 28] }
 
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
 /** A fixture on the outside of floor r's facing wall. cd: seconds until a washer is ready or a jammer can fire again. */
