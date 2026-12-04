@@ -45,7 +45,7 @@ export const NET = { reset: 2 }
 export const JAM = { reload: 2, radius: 160 }
 export const WALL_W = 24 // how far a wall fixture sticks out from the tower, in px
 /** Where shots leave a weapon room, in px inside its unflipped 64x64 art (it faces right). */
-export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [62, 30], breakroom: [60, 20], mailroom: [58, 24] }
+export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], breakroom: [63, 15], mailroom: [60, 33] }
 
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
 /** A fixture on the outside of floor r's facing wall. cd: seconds until a net is ready or a jammer can fire again. */
