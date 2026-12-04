@@ -37,6 +37,8 @@ function connect() {
     if (m.t === 'welcome') { sessionStorage.setItem('seat', m.token); me = m.team }
     const was = match?.phase
     match = m.match
+    // Remember whether this tab is mid-match: only then does a refresh skip the intro.
+    if (match.phase === 'playing') sessionStorage.setItem('live', '1'); else sessionStorage.removeItem('live')
     if (match.game && me) match.game = predict(match.game)
     snapAt = performance.now()
     if (was !== 'playing' && match.phase === 'playing' && (match.game?.t ?? 0) < 3) { sfx.start(); welcome() }
@@ -392,8 +394,8 @@ createView($('stage')).then(v => {
   if (match?.game && me) v.update(match.game, me)
   if (greet) welcome()
   render()
-  // Coming back to a match you're in (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
-  if (sessionStorage.getItem('seat') || new URLSearchParams(location.search).has('play')) { connect(); return }
+  // Coming back to a match in progress (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
+  if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { connect(); return }
   v.intro().then(() => {
     $('title').hidden = false
     $('play').focus()
