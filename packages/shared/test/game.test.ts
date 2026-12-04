@@ -74,7 +74,7 @@ test('a destroyed room brings down what it held up, and its staff with it', () =
   base.hp = 1
   // Drop a parcel straight onto it from red.
   const r = rect('blue', base)
-  g.shots.push({ id: 999, team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 5 })
+  g.shots.push({ id: 999, kind: 'lob', team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 5 })
   step(g)
   assert.equal(at(s, 0, 1), undefined)
   assert.equal(at(s, 0, 2), undefined, 'cubicles had only 1 of 2 cells held up, so they fell')
@@ -88,26 +88,43 @@ test('losing the lobby loses the match', () => {
   const lobby = g.sides.red.rooms[0]
   lobby.hp = 1
   const r = rect('red', lobby)
-  g.shots.push({ id: 999, team: 'blue', x: r.x + 5, y: r.y + 30, vx: 0, vy: 0, row: 0 })
+  g.shots.push({ id: 999, kind: 'lob', team: 'blue', x: r.x + 5, y: r.y + 30, vx: 0, vy: 0, row: 0 })
   step(g)
   assert.equal(g.winner, 'blue')
   assert.match(canBuild(g, 'red', 'frame', 0, 1)!, /over/)
 })
 
-test('a mailroom fires at the rival tower, and security nearby shoots the parcel down', () => {
-  const g = rich()
-  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
-  build(g, 'mailroom', 2, 2)
-  g.t = OPEN_AT
-  run(g, 8)
-  const hits = g.ev.filter(e => e.e === 'hit').length
-  assert.ok(hits > 0, 'parcels reach red from floor 2')
-  g.ev = []
-  for (const c of [0, 1, 2]) build(g, 'frame', c, 1, 'red')
-  build(g, 'security', 0, 2, 'red')
-  run(g, 8)
-  assert.ok(g.ev.some(e => e.e === 'block' && e.team === 'red'), 'red security blocks some')
-  assert.ok(KINDS.lobby.hp > 0)
+test('each attack is stopped by its own wall fixture, and only that one', () => {
+  // Blue fires one kind at a time at a red tower whose floor 1 wears one fixture; count what gets through.
+  const through = (attack: Kind, fixture: Kind | null) => {
+    const g = rich()
+    build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, attack, 2, 1)
+    for (const r of [1, 2]) for (const c of [0, 1, 2]) build(g, 'frame', c, r, 'red')
+    if (fixture) for (const r of [0, 1, 2]) assert.equal(act(g, 'red', { k: 'build', what: fixture, c: 0, r }), null)
+    g.t = OPEN_AT
+    run(g, 30)
+    return { hits: g.ev.filter(e => e.e === 'hit' && e.team === 'red').length, blocks: g.ev.filter(e => e.e === 'block').length }
+  }
+  for (const [attack, counter] of [['printroom', 'firewall'], ['breakroom', 'net'], ['mailroom', 'jammer']] as [Kind, Kind][]) {
+    const open = through(attack, null), wrong = through(attack, counter === 'firewall' ? 'net' : 'firewall'), right = through(attack, counter)
+    assert.ok(open.hits > 0, `${attack} lands with no defence`)
+    assert.equal(wrong.blocks, 0, `${attack} ignores the wrong fixture`)
+    assert.ok(right.blocks > 0 && right.hits < open.hits / 2, `${counter} stops most ${attack} fire (${right.hits} vs ${open.hits})`)
+  }
+})
+
+test('wall fixtures bolt to the facing side of a floor you own, one per floor, and fall with it', () => {
+  const g = rich(), s = g.sides.blue
+  assert.match(canBuild(g, 'blue', 'firewall', 2, 1)!, /facing wall/)
+  build(g, 'frame', 2, 1)
+  assert.equal(act(g, 'blue', { k: 'build', what: 'firewall', c: 2, r: 1 }), null)
+  assert.match(canBuild(g, 'blue', 'net', 2, 1)!, /already/)
+  const rm = at(s, 2, 1)!
+  rm.hp = 1
+  const r = rect('blue', rm)
+  g.shots.push({ id: 999, kind: 'lob', team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 1 })
+  step(g)
+  assert.equal(s.walls.length, 0)
 })
 
 test('towers have no height limit', () => {
@@ -166,7 +183,7 @@ test('a destroyed room pays out insurance on what it cost', () => {
   const rm = at(s, 0, 1)!, cash = s.cash
   rm.hp = 1
   const r = rect('blue', rm)
-  g.shots.push({ id: 999, team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 1 })
+  g.shots.push({ id: 999, kind: 'lob', team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 1 })
   step(g)
   assert.equal(at(s, 0, 1), undefined)
   assert.ok(Math.abs(s.cash - income(s) / 20 - (cash + Math.floor(KINDS.frame.cost * INSURANCE))) < 1e-9)
