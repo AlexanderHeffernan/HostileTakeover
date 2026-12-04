@@ -1,0 +1,17 @@
+{
+  "name": "hostile-takeover",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:client": "pnpm --filter client dev",
+    "build": "pnpm --filter client build",
+    "start": "node packages/server/src/main.ts",
+    "test": "node --test packages/*/test/",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "packageManager": "pnpm@12.0.0"
+}
