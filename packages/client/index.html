@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0a5ce8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Hostile Takeover</title>
+  <style>html, body { margin: 0; height: 100%; background: #0a5ce8; overflow: hidden; }</style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <header id="top" hidden>
+    <div class="plate res" id="cash"><img src="/icons/cash.png" alt="" /><span class="v"><b id="cash-n">$0</b><small id="cash-r" class="good">+$0/s</small></span></div>
+    <div class="plate res" id="staff"><img src="/icons/staff.png" alt="" /><span class="v"><b id="staff-n">0</b><small id="staff-d">0 desks</small></span><i id="recruit-bar"></i></div>
+    <div id="you" class="plate you-tag"><button id="help" aria-label="Controls">?</button><button id="mute" aria-label="Sound on or off"></button></div>
+  </header>
+  <div id="rival" class="plate rival" hidden></div>
+
+  <div id="hint" class="plate" hidden></div>
+  <nav id="build" class="plate" hidden></nav>
+
+  <div id="tip" hidden></div>
+  <div id="toasts"></div>
+  <div id="card" class="card-msg plate" hidden></div>
+  <div id="welcome" class="plate" hidden></div>
+  <div id="banner" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

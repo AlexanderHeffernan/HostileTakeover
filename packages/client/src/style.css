@@ -1,0 +1,121 @@
+:root { --ink: #23212c; --dim: #6d6a78; --blue: #3d7be0; --red: #e0483d; --good: #3f9a2a; --bad: #d23a2f; --paper: #fbf7ee;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; color: var(--ink);
+  font: 16px/1.3 'Pixelify Sans', monospace; user-select: none; -webkit-user-select: none; }
+#stage { position: fixed; inset: 0; touch-action: none; }
+[hidden] { display: none !important; }
+img { image-rendering: pixelated; }
+button { font: inherit; color: inherit; }
+kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3b4; padding: 0 4px; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.dim { color: var(--dim); }
+
+/* The one panel style: cream paper with a hard pixel border and drop, like a sticky office label. */
+.plate { background: var(--paper); border: 3px solid var(--ink); box-shadow: 0 4px 0 rgba(35, 33, 44, .35); }
+
+/* Top: what you have, big. */
+/* Your numbers sit in the top corner on your side: Blue's on the left, Red's mirrored on the right. */
+#top { position: fixed; z-index: 10; top: calc(10px + var(--safe-t)); left: calc(10px + var(--safe-l)); display: flex; gap: 10px; align-items: stretch; }
+#top.red { left: auto; right: calc(10px + var(--safe-r)); flex-direction: row-reverse; }
+#staff { position: relative; overflow: hidden; }
+#recruit-bar { position: absolute; left: 0; bottom: 0; height: 4px; background: #fff; opacity: .7; }
+.res { display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 12px; min-width: 150px; cursor: default; }
+.res img { height: 34px; width: auto; }
+.res .v { display: grid; line-height: 1; }
+.res b { font-size: 30px; font-weight: 400; }
+.res small { font-size: 15px; margin-top: 3px; }
+#staff small { color: var(--dim); }
+/* Your own numbers wear your team colour. */
+#top.blue .res { background: var(--blue); color: #fff; }
+#top.red .res { background: var(--red); color: #fff; }
+#top.blue #cash small, #top.red #cash small { color: #d9ffc9; }
+#top.blue #staff small, #top.red #staff small { color: rgba(255, 255, 255, .78); }
+
+/* Beside your numbers: controls help and sound. */
+.you-tag { display: flex; align-items: center; gap: 6px; padding: 6px; color: #fff; }
+#help { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .3); background: rgba(255, 255, 255, .2); color: #fff; font-size: 18px; padding: 0; cursor: help; }
+@media (pointer: coarse) { #help { display: none; } }
+.you-tag.blue { background: var(--blue); }
+.you-tag.red { background: var(--red); }
+#mute { width: 32px; height: 32px; border: 2px solid rgba(0, 0, 0, .3); background: rgba(255, 255, 255, .2) no-repeat center; cursor: pointer; padding: 0; }
+#mute::before { content: '♪'; color: #fff; font-size: 18px; }
+#mute.off::before { content: '×'; }
+/* The rival's summary sits in the corner over their tower. */
+.rival { position: fixed; z-index: 10; top: calc(10px + var(--safe-t)); right: calc(10px + var(--safe-r)); padding: 6px 12px; display: grid; cursor: default; }
+.rival.blue { right: auto; left: calc(10px + var(--safe-l)); }
+.rival b { font-weight: 400; }
+.rival.blue b { color: var(--blue); }
+.rival.red b { color: var(--red); }
+.rival span { font-size: 14px; color: var(--dim); }
+
+/* Bottom left: everything you can build, like a command card. */
+/* Down your own side of the screen: Blue's on the left, Red's on the right, like a command card. */
+#build { position: fixed; z-index: 10; top: 50%; transform: translateY(-50%); left: calc(10px + var(--safe-l)); display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+#build.red { left: auto; right: calc(10px + var(--safe-r)); }
+.card { position: relative; width: 92px; height: 84px; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: end; gap: 1px;
+  padding: 6px 4px 4px; border: 2px solid #c9c3b4; background: #fff; cursor: pointer; }
+.card img { height: 36px; max-width: 84px; object-fit: contain; }
+.card .name { font-size: 13px; line-height: 1; white-space: nowrap; }
+.card .cost { font-size: 13px; color: var(--good); line-height: 1; }
+.card kbd { position: absolute; top: 3px; left: 3px; font-size: 10px; padding: 0 2px; border: 0; }
+.card:hover { border-color: var(--ink); transform: translateX(2px); }
+#build.red .card:hover { transform: translateX(-2px); }
+.card.on { border-color: var(--ink); background: #ffe48a; box-shadow: inset 0 0 0 2px var(--ink); }
+.card.poor img { filter: grayscale(1); opacity: .55; }
+.card.poor .cost { color: var(--bad); }
+#hint { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); padding: 4px 10px; font-size: 14px; white-space: nowrap; }
+#hint b { font-weight: 400; }
+
+/* Tooltips: one at a time, near what they explain. */
+#tip { position: fixed; z-index: 30; max-width: 300px; padding: 8px 12px 10px; pointer-events: none; background: var(--ink); color: #f4f1e8; border: 3px solid var(--ink);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, .25); font-size: 14px; }
+#tip h3 { margin: 0 0 4px; font-weight: 400; font-size: 18px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#tip h3 b { font-weight: 400; color: #ffe48a; }
+#tip p { margin: 4px 0 0; }
+#tip .meta { color: #b9b4c4; }
+#tip .dim { color: #9a96a6; }
+#tip .good { color: #8fe36a; }
+#tip .bad { color: #ff8a7d; }
+#tip kbd { color: #b9b4c4; border-color: #555; }
+.tag { font-size: 12px; padding: 0 6px; color: #fff; }
+.tag.blue { background: var(--blue); }
+.tag.red { background: var(--red); }
+
+#toasts { position: fixed; z-index: 25; top: calc(80px + var(--safe-t)); left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.toast { padding: 5px 12px; background: var(--ink); color: #fff; animation: toast 2.6s forwards; }
+@keyframes toast { 0% { opacity: 0; transform: translateY(-6px); } 8%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Hello at the start of a match: who you are and which tower is yours, then it fades away. */
+#welcome { position: fixed; z-index: 20; left: 50%; top: 30%; transform: translateX(-50%); padding: 14px 26px; text-align: center; pointer-events: none; animation: welcome 3s forwards; }
+#welcome p { margin: 0; }
+#welcome .who { font-size: 30px; }
+#welcome .who.blue { color: var(--blue); }
+#welcome .who.red { color: var(--red); }
+@keyframes welcome { 0% { opacity: 0; transform: translate(-50%, 8px); } 10%, 75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -6px); } }
+.card-msg { position: fixed; z-index: 20; left: 50%; top: 22%; transform: translateX(-50%); padding: 14px 22px; text-align: center; }
+.card-msg p { margin: 0 0 4px; }
+.card-msg p:last-child { margin: 0; }
+.card-msg .you, .card-msg .big { font-size: 24px; }
+.card-msg .you.blue { color: var(--blue); }
+.card-msg .you.red { color: var(--red); }
+.card-msg button { margin-top: 10px; font-size: 18px; color: #fff; background: var(--blue); border: 3px solid var(--ink); padding: 8px 18px; cursor: pointer; }
+.dots::after { content: ''; animation: dots 1.4s steps(4) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+#banner { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 6px 14px; background: rgba(35, 33, 44, .85); color: #fff; z-index: 40; }
+
+/* Landscape phones: smaller, so the towers keep the room. */
+@media (max-height: 500px) {
+  .res { min-width: 0; padding: 3px 10px 3px 8px; gap: 6px; }
+  .res img { height: 22px; }
+  .res b { font-size: 20px; }
+  .res small { font-size: 12px; }
+  #build { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; padding: 4px; }
+  .card { width: 64px; height: 58px; padding: 4px 2px 3px; }
+  .card img { height: 22px; max-width: 58px; }
+  .card .name { font-size: 10px; }
+  .card kbd { display: none; }
+  #hint { font-size: 12px; }
+  .rival span { display: none; }
+}
