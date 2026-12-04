@@ -76,10 +76,10 @@ function pixel(i: HTMLImageElement, x: number, y: number) {
 }
 
 export async function createView(host: HTMLElement): Promise<View> {
-  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, hotFireImg, bonkImg, deckImg, moonImg, satImg, staffImg, staffTeam, ...rest] = await Promise.all([
+  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, hotFireImg, bonkImg, deckImg, lowImg, planeImg, planeLightsImg, moonImg, satImg, staffImg, staffTeam, ...rest] = await Promise.all([
     loadImg('/sky.png'), loadImg('/city_far.png'), loadImg('/city_mid.png'),
     loadImg('/sprites/paper.png'), loadImg('/sprites/stapler.png'), loadImg('/sprites/can.png'), loadImg('/sprites/chips.png'),
-    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'), loadImg('/walls/wall_serverfarm_fire.png'), loadImg('/walls/wall_washer_bonk.png'), loadImg('/sky/cloud_deck.png'), loadImg('/sky/moon.png'), loadImg('/sky/satellite.png'),
+    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'), loadImg('/walls/wall_serverfarm_fire.png'), loadImg('/walls/wall_washer_bonk.png'), loadImg('/sky/cloud_deck.png'), loadImg('/sky/clouds_low.png'), loadImg('/sprites/plane.png'), loadImg('/sprites/plane_lights.png'), loadImg('/sky/moon.png'), loadImg('/sky/satellite.png'),
     loadImg('/sprites/staff_strip.png'), loadImg('/sprites/staff_strip_team.png'),
     ...[1, 2, 3, 4].map(n => loadImg(`/sprites/car_${n}.png`)), loadImg('/sprites/police.png'), loadImg('/sprites/police_lights.png'),
     ...KIND_LIST.flatMap(k => KINDS[k].wall ? [loadImg(`/walls/wall_${k}.png`), loadImg(`/walls/wall_${k}_team.png`)] : [loadImg(`/rooms/${k}.png`), loadImg(`/rooms/${k}_team.png`)]),
@@ -191,6 +191,24 @@ export async function createView(host: HTMLElement): Promise<View> {
   if (sat) { sat.anchor.set(0.5); sat.y = -SPACE.satellite * CELL; satX = WORLD.x0 - 2000 }
   // The tops of a sea of cloud, which a tall enough tower punches up through.
   const deck = deckImg ? world.addChildAt(new TilingSprite({ texture: texOf(deckImg), width: WIDE, height: deckImg.height }), world.getChildIndex(stars) + 1) : null
+  // A few separate clouds drift through the blue between floors 5 and 20, slower than the towers as you pan.
+  const LOW: [number, number, number, number][] = [[0, 17, 47, 24], [51, 25, 84, 16], [139, 0, 37, 41], [180, 29, 25, 12]]
+  const lowClouds: { s: Sprite; x: number; v: number }[] = []
+  if (lowImg) {
+    const src = texOf(lowImg).source
+    for (let i = 0; i < 14; i++) {
+      const [x, y, w, h] = LOW[i % LOW.length]
+      const s = world.addChildAt(new Sprite(new Texture({ source: src, frame: new Rectangle(x, y, w, h) })), world.getChildIndex(sky) + 1)
+      s.scale.set(2); s.anchor.set(0.5, 1); s.alpha = 0.92
+      s.y = -(5 + ((i * 7) % 16)) * CELL
+      lowClouds.push({ s, x: WORLD.x0 - 800 + ((i * 1237) % (WORLD.x1 - WORLD.x0 + 1600)), v: 3 + (i % 4) * 1.5 })
+    }
+  }
+  // Now and then an airliner crosses far above the cloud deck, lights blinking, leaving a fading contrail.
+  const planeLights = strip(planeLightsImg, 2)
+  let plane: { box: Container; lights: Sprite; x: number; dir: number; trail: { x: number; t: number }[] } | undefined
+  const trailFx = world.addChild(new Graphics())
+  let planeWait = 8
   if (deck) {
     deck.tileScale.set(2); deck.height = deckImg!.height * 2; deck.position.set(LEFT, -(CLOUD_DECK + 1) * CELL - deck.height + 40)
     // Below the tops the cloud thins out into the sky over a couple of floors, in 8 px steps like the sky itself.
@@ -221,7 +239,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     const box = new Container()
     const base = box.addChild(sprite(roomTex[k].base)), tm = box.addChild(sprite(roomTex[k].team))
     tm.tint = TEAM_TINT[team]
-    if (team === 'red') { box.scale.x = -1; box.pivot.x = KINDS[k].w * CELL } // mirrored so guns face blue
+    if (team === 'red' && k !== 'recruiting') { box.scale.x = -1; box.pivot.x = KINDS[k].w * CELL } // mirrored so guns face blue; Recruiting keeps its sign readable
     return { box, base, team: tm }
   }
 
@@ -706,6 +724,33 @@ export async function createView(host: HTMLElement): Promise<View> {
       if (satX > WORLD.x1 + 1500) satX = WORLD.x0 - 1500 - Math.random() * 3000
       sat.position.set(Math.round(satX), Math.round(-SPACE.satellite * CELL + Math.sin(now * 0.3) * 6))
     }
+    for (const c of lowClouds) {
+      c.x += c.v * dt
+      if (c.x > WORLD.x1 + 900) c.x = WORLD.x0 - 900
+      c.s.x = Math.round(c.x + (cam.x / cam.z) * 0.15)
+    }
+    trailFx.clear()
+    if (planeImg && planeLights) {
+      if (!plane && (planeWait -= dt) <= 0) {
+        const dir = Math.random() < 0.5 ? 1 : -1, box = world.addChildAt(new Container(), world.getChildIndex(trailFx) + 1)
+        box.addChild(new Sprite(texOf(planeImg))).anchor.set(0.5)
+        const lights = box.addChild(new Sprite(planeLights[0])); lights.anchor.set(0.5)
+        box.scale.x = dir; box.y = -(34 + Math.random() * 18) * CELL
+        plane = { box, lights, x: dir > 0 ? WORLD.x0 - 400 : WORLD.x1 + 400, dir, trail: [] }
+      }
+      if (plane) {
+        plane.x += plane.dir * 70 * dt
+        plane.box.x = Math.round(plane.x)
+        plane.lights.texture = planeLights[Math.floor(now * 2) % 2]
+        if (!plane.trail.length || Math.abs(plane.trail[plane.trail.length - 1].x - plane.x) >= 8) plane.trail.push({ x: plane.x - plane.dir * 20, t: now })
+        plane.trail = plane.trail.filter(p => now - p.t < 9)
+        for (const p of plane.trail) {
+          const k = (now - p.t) / 9
+          trailFx.rect(Math.round(p.x) - 4, Math.round(plane.box.y + 1 - k * 2), 8, 2 + Math.round(k * 2)).fill({ color: 0xffffff, alpha: 0.55 * (1 - k) })
+        }
+        if (plane.x < WORLD.x0 - 900 || plane.x > WORLD.x1 + 900) { plane.box.destroy({ children: true }); plane = undefined; planeWait = 20 + Math.random() * 25 }
+      }
+    }
     twinkleFx.clear()
     const top = -cam.y / cam.z, bottom = top + app.screen.height / cam.z
     if (top < -45 * CELL) for (const s of twinkles) {
@@ -887,7 +932,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       const { base, team: tm } = roomArt[k]
       c.width = base?.width ?? (KINDS[k].wall ? WALL_W : KINDS[k].w * CELL); c.height = base?.height ?? CELL
       const g = c.getContext('2d')!
-      if (team === 'red') { g.translate(c.width, 0); g.scale(-1, 1) }
+      if (team === 'red' && k !== 'recruiting') { g.translate(c.width, 0); g.scale(-1, 1) }
       if (base) g.drawImage(base, 0, 0)
       if (tm) {
         // Multiply the grey mask by the team colour, the same as Pixi's tint.

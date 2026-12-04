@@ -106,6 +106,8 @@ export const sfx = {
   select() { tone(520, 780, 0.07, 0.1, 'triangle') },
   /** The opening bell: a stock-exchange ding-ding-ding. */
   bell() { for (let i = 0; i < 3; i++) { tone(1568, 1560, 0.9, 0.12, 'sine', i * 0.28); tone(3136, 3120, 0.5, 0.05, 'sine', i * 0.28) } },
+  /** Something new to build: a quick rising arpeggio. */
+  unlock() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.18, 0.09, 'square', i * 0.07)); hiss(0.3, 0.06, 7000, 1, 1, 0.2, 'highpass') },
   error() { tone(180, 140, 0.12, 0.12, 'square'); tone(150, 120, 0.12, 0.1, 'square', 0.1) },
   build() { hiss(0.12, 0.35, 900, 1, 0.3); tone(220, 110, 0.12, 0.2, 'triangle'); tone(880, 880, 0.08, 0.08, 'square', 0.08); tone(1320, 1320, 0.1, 0.07, 'square', 0.14) },
   hire() { tone(1046, 1046, 0.08, 0.1, 'square'); tone(1568, 1568, 0.18, 0.1, 'square', 0.07); hiss(0.15, 0.08, 6000, 1, 1, 0.07, 'highpass') },

@@ -6,15 +6,19 @@
   <meta name="theme-color" content="#0a5ce8" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Hostile Takeover</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/icon-180.png" />
   <style>html, body { margin: 0; height: 100%; background: #0a5ce8; overflow: hidden; }</style>
 </head>
 <body>
   <div id="stage"></div>
 
   <header id="top" hidden>
-    <div class="plate res" id="cash"><img src="/icons/cash.png" alt="" /><span class="v"><b id="cash-n">$0</b><small id="cash-r" class="good">+$0/s</small></span></div>
-    <div class="plate res" id="staff"><img src="/icons/staff.png" alt="" /><span class="v"><b id="staff-n">0</b><small id="staff-d">0 desks</small></span><i id="recruit-bar"></i></div>
-    <div id="you" class="plate you-tag"><button id="help" aria-label="Controls">?</button><button id="mute" aria-label="Sound on or off"></button></div>
+    <div class="plate hq">
+      <div class="band"><span id="corp">Corp</span><span id="you"><button id="help" aria-label="Controls">?</button><button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path class="spk" d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z"/><path class="on" d="M8 4h1v4H8zM10 2h1v8h-1z"/><path class="off" d="M7 4h1v1H7zM8 5h1v2H8zM9 4h1v1H9zM7 7h1v1H7zM9 7h1v1H9z"/></svg></button></span></div>
+      <div class="row" id="cash"><img src="/icons/cash.png" alt="" /><b id="cash-n">$0</b><small id="cash-r" class="good">+$0/s</small></div>
+      <div class="row" id="staff"><img src="/icons/staff.png" alt="" /><b id="staff-n">0</b><small id="staff-d">0 desks</small><i id="recruit-bar"></i></div>
+    </div>
   </header>
   <div id="rival" class="plate rival" hidden></div>
 
@@ -27,6 +31,7 @@
   <div id="card" class="card-msg plate" hidden></div>
   <div id="welcome" class="plate" hidden></div>
   <div id="banner" hidden></div>
+  <div id="announce" hidden></div>
   <div id="title" hidden>
     <img id="logo" src="/title.png" alt="Hostile Takeover" />
     <h1 id="logo-text" hidden>Hostile<br />Takeover</h1>

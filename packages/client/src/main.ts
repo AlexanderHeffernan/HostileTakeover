@@ -1,4 +1,5 @@
-import '@fontsource/pixelify-sans/400.css'
+import '@fontsource/press-start-2p/400.css'
+import '@fontsource/vt323/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
@@ -16,9 +17,16 @@ const money = (n: number) => `$${Math.floor(n).toLocaleString()}`
 const rate = (n: number) => `$${n.toFixed(n < 10 ? 2 : 1)}/s`
 const cells = (px: number) => (px / CELL).toFixed(1)
 const touch = matchMedia('(pointer: coarse)').matches
-// The build bar is three columns, one per keyboard row: building on 1-4, attacks on Q-R, defences on A-F. Each tier 2 sits under its tier 1.
-const COLS: Kind[][] = [['frame', 'cubicles', 'recruiting', 'coffee'], ['printroom', 'copycenter', 'breakroom', 'mailroom'], ['firewall', 'serverfarm', 'washer', 'jammer']]
-const KEY = Object.fromEntries(COLS.flatMap((ks, i) => ks.map((k, j) => [k, ['1234', 'qwer', 'asdf'][i][j]]))) as Record<Kind, string>
+// The build bar is two columns of four slots: the company on 1-4, the fight on Q W A S. A tier 2 room shares its tier 1's slot,
+// and a slot only appears once something in it can be built.
+const SLOTS: Kind[][] = [['frame'], ['cubicles'], ['recruiting'], ['coffee'], ['printroom', 'copycenter'], ['breakroom', 'mailroom'], ['firewall', 'serverfarm'], ['washer', 'jammer']]
+const SLOT_KEYS = '1234qwas'
+const KEY = Object.fromEntries(SLOTS.flatMap((ks, i) => ks.map(k => [k, SLOT_KEYS[i]]))) as Record<Kind, string>
+const COUNTER: Partial<Record<Kind, string>> = {
+  printroom: 'Stopped by a Firewall', copycenter: 'Stopped by a Server Farm (a Firewall saves 1 floor)', breakroom: 'Stopped by a Window Washer or Signal Jammer',
+  mailroom: 'Stopped by a Signal Jammer or Window Washer', firewall: 'Stops Print Rooms', serverfarm: 'Stops Print Rooms and Copy Centers',
+  washer: 'Stops Break Rooms and Mailrooms', jammer: 'Stops Break Rooms and Mailrooms',
+}
 
 let view: View | undefined
 let match: MatchState | undefined
@@ -30,6 +38,7 @@ let snapAt = performance.now()
 
 // ---------- connection ----------
 // The seat token lives per tab, so a refresh keeps your side but a second tab is a second player.
+let auto = false // joined by itself after a refresh mid-match, not by pressing Play
 function connect() {
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
   ws = sock
@@ -38,6 +47,9 @@ function connect() {
     const m = JSON.parse(e.data) as ServerMsg
     if (m.t === 'err') { toast(m.msg); sfx.error(); return }
     if (m.t === 'welcome') { sessionStorage.setItem('seat', m.token); me = m.team }
+    // A refresh brought us back, but the match we were in is over: go back to the title instead of queueing for a new one.
+    if (auto && m.match.phase !== 'playing') { auto = false; leave(); return }
+    auto = false
     const was = match?.phase
     match = m.match
     // Remember whether this tab is mid-match: only then does a refresh skip the intro.
@@ -57,6 +69,13 @@ function connect() {
     $('banner').hidden = false
     setTimeout(connect, Math.min(5000, 400 * 2 ** retry++))
   }
+}
+function leave() {
+  const sock = ws
+  ws = undefined
+  sock?.close()
+  sessionStorage.removeItem('seat'); sessionStorage.removeItem('live')
+  $('title').hidden = false
 }
 const send = (a: Action) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'act', a }))
 
@@ -88,7 +107,8 @@ function predict(g: Game): Game {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   view?.wake()
-  if (!ws || ws.readyState > 1) connect()
+  // Only reconnect a game you joined; before Play there is nothing to reconnect.
+  if (ws && ws.readyState > 1) connect()
 })
 
 // The music builds with the match: calm while both sides just build, fun once the market opens with an attack room built (or after
@@ -112,8 +132,8 @@ function sounds(g: Game) {
     else if (e.e === 'destroy' && !e.fell) sfx.destroy(e.k === 'lobby')
     else if (e.e === 'hire' && e.team === me) sfx.hire()
     if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.lost ? ` ${e.lost} staff lost.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
-    if (e.e === 'open') { sfx.bell(); toast('Ding ding! The market is open. You can build attack rooms now.') }
-    if (e.e === 'unlock' && e.team === me) { sfx.hire(); toast(`${KINDS[e.k].name} unlocked!`) }
+    if (e.e === 'open') { sfx.bell(); announce('Market open', 'Attack rooms are in your build bar') }
+    if (e.e === 'unlock' && e.team === me) { sfx.unlock(); announce(`New: ${KINDS[e.k].name}`, KINDS[e.k].blurb) }
   }
 }
 
@@ -126,6 +146,16 @@ function welcome() {
   w.hidden = false
   w.style.animation = 'none'; void w.offsetWidth; w.style.animation = ''
   setTimeout(() => { w.hidden = true }, 3000)
+}
+
+// A big stamp across the middle for the moments that change what you can build.
+function announce(title: string, sub: string) {
+  const a = $('announce')
+  a.innerHTML = `<b>${title}</b><span>${sub}</span>`
+  a.hidden = false
+  a.style.animation = 'none'; void a.offsetWidth; a.style.animation = ''
+  clearTimeout(Number(a.dataset.t))
+  a.dataset.t = String(setTimeout(() => { a.hidden = true }, 2600))
 }
 
 function toast(text: string) {
@@ -184,88 +214,83 @@ const side = () => game()!.sides[me!]
 // Cash ticks up smoothly between the server's updates.
 const cashNow = () => side().cash + income(side()) * Math.min(0.3, (performance.now() - snapAt) / 1000)
 
-tipOn($('cash'), () => {
-  const s = side(), w = working(s), n = [...w.values()].reduce((a, b) => a + b, 0)
-  return `<h3>Cash <b>${money(cashNow())}</b></h3>
-    <p>You earn <b class="good">${rate(income(s))}</b> from ${n} staff at desks.</p>
-    <p>A desk pays ${rate(deskRate(0))} on the ground floor and ${Math.round(FLOOR_BONUS * 100)}% more for every floor up, +${Math.round(COFFEE * 100)}% next to a coffee room. Staff take the best-paying desks first.</p>
-    <p class="dim">Spend it on rooms. Each room of a kind costs more than the last.</p>`
-})
+tipOn($('cash'), () => `<h3>Cash</h3>
+  <p>Earning <b class="good">${rate(income(side()))}</b>.</p>
+  <p class="dim">Staff at desks earn it. Higher floors and coffee pay more.</p>`)
 tipOn($('staff'), () => {
-  const s = side(), d = desks(s)
-  return `<h3>Staff <b>${s.staff}</b></h3>
-    <p>${Math.min(s.staff, d)} working at ${d} desk${d === 1 ? '' : 's'}${d > s.staff ? `, <b class="good">${d - s.staff} free</b>` : ''}.</p>
-    <p>Staff only earn at a desk. Cubicles hold 2; the lobby has 1.</p>
-    ${notRecruiting(s) ? `<p class="bad">${notRecruiting(s)}</p>` : `<p class="good">Next hire in ${Math.ceil(s.hire)}s.</p>`}
-    <p>HR: ${s.staff}/${hrRoom(s)} staff. Each Recruiting room looks after ${HR_CAP} more and brings someone in every ${RECRUIT}s, free, while a desk is free.</p>
-    <p class="dim">When a room falls, the staff working in it go with it.</p>`
+  const s = side(), d = desks(s), why = notRecruiting(s)
+  return `<h3>Staff</h3>
+    <p>${Math.min(s.staff, d)} of ${d} desks filled.</p>
+    <p class="${why ? 'bad' : 'good'}">${why ?? `Next hire in ${Math.ceil(s.hire)}s.`}</p>`
 })
-tipOn($('rival'), () => {
-  const g = game()!, s = g.sides[other(me!)]
-  return `<h3>${NAME[other(me!)]}</h3><p>${s.staff} staff earning ${rate(income(s))}, ${floors(s.rooms)} floors high.</p><p class="dim">Knock out their lobby to win.</p>`
-})
+tipOn($('rival'), () => `<h3>${NAME[other(me!)]} Corp</h3><p class="dim">Knock out their lobby to win.</p>`)
 const floors = (rooms: Room[]) => Math.max(...rooms.map(r => r.r)) + 1
 
 $('mute').addEventListener('click', () => { setMuted(!isMuted()); $('mute').classList.toggle('off', isMuted()); sfx.click() })
 $('mute').classList.toggle('off', isMuted())
-tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>Music and sound effects ${isMuted() ? 'off' : 'on'}.</p>`)
+tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>${isMuted() ? 'Off' : 'On'}.</p>`)
 tipOn($('help'), () => `<h3>Controls</h3>
-  <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd>–<kbd>R</kbd> attacks · <kbd>A</kbd>–<kbd>F</kbd> defences</p>
-  <p><kbd>F</kbd> jump to your tower · <kbd>M</kbd> sound</p>
-  <p>Drag or arrow keys to pan · scroll to zoom</p>
-  <p><kbd>Esc</kbd> or right-click stops placing</p>
-  <p>Click a rival room to focus your attacks on it</p>`)
+  <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd> <kbd>W</kbd> attacks · <kbd>A</kbd> <kbd>S</kbd> defences</p>
+  <p>Drag to pan · scroll to zoom · <kbd>F</kbd> find your tower</p>
+  <p>Click a rival room to target it</p>`)
 
 // ---------- the build bar ----------
 function buildHtml(k: Kind) {
-  const info = KINDS[k], s = side()
-  const why = canBuild({ ...game()!, sides: { ...game()!.sides, [me!]: { ...s, cash: 1e9 } } }, me!, k, -1, -1) === 'You cannot build that.' ? 'x' : ''
-  void why
-  const extra =
-    k === 'cubicles' ? `<p>2 desks. On floor 1 they pay ${rate(deskRate(1) * 2)}, on floor 5 ${rate(deskRate(5) * 2)} when staffed.</p>` :
-    k === 'printroom' ? `<p>A sheet every ${PRINT.reload}s for ${PRINT.dmg} damage. Only fires while the rival has a room on the same floor. Stopped by a <b>Firewall</b>.</p>` :
-    k === 'copycenter' ? `<p>A sheet at each of three floors every ${PRINT.reload}s, ${PRINT.dmg} damage each. A Firewall only covers one of them; a <b>Server Farm</b> covers all three.</p>` :
-    k === 'breakroom' ? `<p>A snack every ${LOB.reload}s for ${LOB.dmg} damage, +${Math.round(LOB.drop * 100)}% per floor it drops. Reaches ${cells(range(1))} cells from floor 1, ${cells(range(6))} from floor 6. Blocked by a <b>Window Washer</b> or a <b>Signal Jammer</b>.</p>` :
-    k === 'mailroom' ? `<p>A drone every ${DRONE.reload}s for ${DRONE.dmg} damage, anywhere in their tower. Goes for your target if you set one. Shot down by a <b>Signal Jammer</b>, or blocked by a <b>Window Washer</b> on the way in.</p>` :
-    k === 'firewall' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Stops <b>Print Room</b> paper on its floor.</p>` :
-    k === 'serverfarm' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Stops <b>Print Room</b> and <b>Copy Center</b> paper on its floor and the floors above and below.</p>` :
-    k === 'washer' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Blocks a snack or drone coming at his floor or the floors either side, then needs ${WASHER.reset}s to recover.</p>` :
-    k === 'jammer' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Every ${JAM.reload}s, knocks down a drone or snack anywhere near your tower, at any height.</p>` :
-    k === 'recruiting' ? `<p>Each one looks after ${HR_CAP} staff and brings in a free hire every ${RECRUIT}s while you have a free desk. When HR is full, build another.</p>` :
-    k === 'coffee' ? `<p>Reaches desk rooms that touch the 3×3 block around it. More coffee rooms don't stack.</p>` :
-    k === 'frame' ? `<p>The cheapest way up. Rooms need more than half their width held up from below.</p>` : ''
-  const lock = locked(s, k)
+  const info = KINDS[k], g = game()!, cost = price(g, me!, k)
+  const tiers = SLOTS.find(ks => ks.includes(k))!
+  const other_ = tiers.find(o => o !== k && available(o))
   return `<h3>${info.name} <kbd>${KEY[k].toUpperCase()}</kbd></h3>
-    ${lock ? `<p class="bad">Locked: build ${lock.need} ${KINDS[lock.after].name}s to unlock (${lock.have}/${lock.need}). They can fall afterwards; it stays unlocked.</p>` : ''}
-    <p class="meta"><span class="${s.cash < price(game()!, me!, k) ? 'bad' : ''}">${money(price(game()!, me!, k))}</span> · ${info.w} cell${info.w > 1 ? 's' : ''} wide · ${info.hp} hp</p>
-    ${GROWTH[k] > 1 ? `<p class="dim">Each one you own makes the next ${Math.round((GROWTH[k] - 1) * 100)}% dearer.</p>` : ''}
-    ${bailedOut(game()!, me!) ? `<p class="good">Bailout: ${Math.round(BAILOUT.off * 100)}% off while you're ${BAILOUT.floors}+ floors behind.</p>` : ''}
-    ${ATTACKS.includes(k) && !open(game()!) ? `<p class="bad">Can be built once the market opens.</p>` : ''}
-    <p>${info.blurb}</p>${extra}`
+    <p class="meta"><span class="${side().cash < cost ? 'bad' : 'good'}">${money(cost)}</span>${info.wall ? ' · on your outer wall' : info.w > 1 ? ` · ${info.w} cells` : ''}${bailedOut(g, me!) ? ' · <span class="good">20% off</span>' : ''}</p>
+    <p>${info.blurb}</p>
+    ${COUNTER[k] ? `<p class="dim">${COUNTER[k]}</p>` : ''}
+    ${other_ ? `<p class="dim">Press <kbd>${KEY[k].toUpperCase()}</kbd> again for the ${KINDS[other_].name}</p>` : ''}`
 }
+/** Whether a kind can be built right now, ignoring cash and room: attacks wait for the bell, tier 2 for three of tier 1. */
+const available = (k: Kind) => !(ATTACKS.includes(k) && !open(game()!)) && !locked(side(), k)
+// Which tier each two-tier slot shows; it follows the last one you picked.
+const shown: Kind[] = SLOTS.map(ks => ks[0])
+const artUrl = new Map<Kind, string>()
+const artOf = (k: Kind) => { let u = artUrl.get(k); if (!u) { u = view!.art(k, me!).toDataURL(); artUrl.set(k, u) } return u }
+let seen: Set<Kind> | null = null // what was buildable last render, to spot new arrivals
 function setupBuildBar() {
   const bar = $('build')
   bar.innerHTML = ''
-  for (const ks of COLS) {
-  const col = document.createElement('div')
-  col.className = 'col'
-  bar.append(col)
-  for (const k of ks) {
-    const b = document.createElement('button')
-    b.className = 'card'
-    b.dataset.k = k
-    const art = view!.art(k, me!)
-    const img = document.createElement('img')
-    img.src = art.toDataURL()
-    img.alt = ''
-    img.style.setProperty('--w', String(KINDS[k].w))
-    b.append(img)
-    b.insertAdjacentHTML('beforeend', `<span class="name">${KINDS[k].name}</span><span class="cost">${money(KINDS[k].cost)}</span><kbd>${KEY[k].toUpperCase()}</kbd>`)
-    b.addEventListener('click', () => pick(placing === k ? null : k))
-    tipOn(b, () => buildHtml(k))
-    col.append(b)
+  artUrl.clear()
+  seen = null
+  for (let c = 0; c < 2; c++) {
+    const col = document.createElement('div')
+    col.className = 'col'
+    bar.append(col)
+    for (let i = c * 4; i < c * 4 + 4; i++) {
+      const b = document.createElement('button')
+      b.className = 'card'
+      b.dataset.slot = String(i)
+      b.innerHTML = `<img alt="" /><span class="name"></span><span class="cost"></span><kbd>${SLOT_KEYS[i].toUpperCase()}</kbd>`
+      if (SLOTS[i].length > 1) {
+        const tabs = document.createElement('span')
+        tabs.className = 'tabs'
+        SLOTS[i].forEach((k, t) => {
+          const tab = document.createElement('i')
+          tab.textContent = t ? 'II' : 'I'
+          tab.dataset.k = k
+          tab.addEventListener('click', e => { e.stopPropagation(); shown[i] = k; pick(k) })
+          tabs.append(tab)
+        })
+        b.append(tabs)
+      }
+      b.addEventListener('click', () => pick(placing === shown[i] ? null : shown[i]))
+      tipOn(b, () => buildHtml(shown[i]))
+      col.append(b)
+    }
   }
-  }
+}
+/** A slot's key: picks its shown tier, then its other tier, then stops placing. */
+function slotKey(i: number) {
+  const order = [shown[i], ...SLOTS[i].filter(k => k !== shown[i])].filter(available)
+  const at = order.indexOf(placing as Kind)
+  const next = at < 0 ? order[0] : order[at + 1]
+  if (next) shown[i] = next
+  pick(next ?? null)
 }
 function pick(k: Kind | null) {
   // Locked cards say why instead of starting placement: attacks wait for the bell, tier 2 waits for three of tier 1.
@@ -304,8 +329,8 @@ function render() {
   }
   if (!g) return
   if (built !== me && view) { setupBuildBar(); built = me }
-  $('you').className = `plate you-tag ${me}`
   $('top').className = me
+  $('corp').textContent = `${NAME[me]} Corp`
   $('build').className = `plate ${me}`
   const s = g.sides[me]
   // The bar under the staff count fills as recruiting brings the next person in.
@@ -313,17 +338,26 @@ function render() {
   ;($('recruit-bar') as HTMLElement).style.width = `${Math.max(0, busy) * 100}%`
   const rs = g.sides[other(me)]
   $('rival').className = `plate rival ${other(me)}`
-  $('rival').innerHTML = `<b>${NAME[other(me)]}</b> <span>${rs.staff} staff · ${rate(income(rs))} · ${floors(rs.rooms)} floors</span>`
+  $('rival').innerHTML = `<div class="band">${NAME[other(me)]} Corp</div><div class="stats"><span><img src="/icons/cash.png" alt="" />${rate(income(rs))}</span><span><img src="/icons/staff.png" alt="" />${rs.staff}</span><span>${floors(rs.rooms)}F</span></div>`
+  // Slots appear as their rooms become buildable, with a flourish for anything new since the last render.
+  const now = new Set(BUILDABLE.filter(available))
   for (const b of $('build').querySelectorAll<HTMLElement>('.card')) {
-    const k = b.dataset.k as Kind
-    const lock = locked(s, k), shut = ATTACKS.includes(k) && !open(g)
+    const i = Number(b.dataset.slot), ks = SLOTS[i]
+    const fresh = seen ? ks.filter(k => now.has(k) && !seen!.has(k)) : []
+    if (fresh.length) { shown[i] = fresh[fresh.length - 1]; b.classList.remove('fresh'); void b.offsetWidth; b.classList.add('fresh'); setTimeout(() => b.classList.remove('fresh'), 4000) }
+    if (!now.has(shown[i])) shown[i] = ks.find(k => now.has(k)) ?? ks[0]
+    const k = shown[i]
+    b.hidden = !ks.some(o => now.has(o))
+    const img = b.querySelector('img')!
+    if (img.dataset.k !== k) { img.src = artOf(k); img.dataset.k = k; b.querySelector('.name')!.textContent = KINDS[k].name }
+    b.querySelector('.cost')!.textContent = money(price(g, me, k))
     b.classList.toggle('poor', s.cash < price(g, me, k))
-    b.classList.toggle('locked', !!lock || shut)
-    b.querySelector('.cost')!.textContent = lock ? `Locked ${lock.have}/${lock.need}` : shut ? 'At the bell' : money(price(g, me, k))
-    if ((lock || shut) && placing === k) pick(null)
-    b.classList.toggle('sale', bailedOut(g, me))
-    b.classList.toggle('on', placing === k)
+    b.classList.toggle('on', ks.includes(placing as Kind))
+    for (const t of b.querySelectorAll<HTMLElement>('.tabs i')) { t.hidden = !now.has(t.dataset.k as Kind) || ks.filter(o => now.has(o)).length < 2; t.classList.toggle('on', t.dataset.k === k) }
   }
+  for (const col of $('build').querySelectorAll<HTMLElement>('.col')) col.hidden = ![...col.children].some(c => !(c as HTMLElement).hidden)
+  if (placing && !now.has(placing)) pick(null)
+  seen = now
   $('hint').hidden = !placing
   if (placing) $('hint').innerHTML = `Place <b>${KINDS[placing].name}</b> on a highlighted spot · <span class="dim">${touch ? 'tap the card again to stop' : 'right-click or Esc to stop'}</span>`
 }
@@ -341,7 +375,7 @@ function frame() {
     // Before the opening bell, a countdown; it goes once the market opens.
     const g = game()!, left = Math.ceil(OPEN_AT - g.t)
     $('bell').hidden = open(g) || match!.phase !== 'playing'
-    if (!$('bell').hidden) $('bell').innerHTML = `Market opens in <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`
+    if (!$('bell').hidden) $('bell').innerHTML = `<small>Market opens in</small><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`
   }
   if (tipFor || roomTip) drawTip()
   requestAnimationFrame(frame)
@@ -354,19 +388,12 @@ function roomHtml(team: Team, rm: Room) {
   const live = g.sides[team].rooms.find(o => o.id === rm.id)
   if (!live) return ''
   const info = KINDS[live.k], n = working(g.sides[team]).get(live.id) ?? 0
-  const lines = [`<h3>${info.name} <span class="tag ${team}">${NAME[team]}${team === me ? ' (you)' : ''}</span></h3>`,
-    `<p class="meta">Floor ${live.r} · ${Math.ceil(live.hp)}/${info.hp} hp</p>`]
-  if (info.desks) lines.push(`<p>${n}/${info.desks} staff · earning ${rate(n * roomRate(g.sides[team], live))}</p>`)
-  if (caffeinated(g.sides[team], live)) lines.push(`<p class="good">+${Math.round(COFFEE * 100)}% from coffee</p>`)
-  if (live.k === 'coffee') lines.push(`<p>Desk rooms around it earn +${Math.round(COFFEE * 100)}%.</p>`)
-  if (live.k === 'breakroom') lines.push(`<p>Lobs ${cells(range(live.r))} cells.</p>`)
-  if (live.k === 'printroom') lines.push(`<p>Fires straight across floor ${live.r}.</p>`)
-  if (live.k === 'mailroom') lines.push(`<p>Drones reach anywhere.</p>`)
-  if (live.k === 'lobby') lines.push(`<p class="dim">Lose it and the company goes under.</p>`)
+  const lines = [`<h3>${info.name} <span class="tag ${team}">${team === me ? 'You' : NAME[team]}</span></h3>`,
+    `<p class="meta">${Math.ceil(live.hp)}/${info.hp} hp</p>`]
+  if (info.desks) lines.push(`<p>${n}/${info.desks} staff · ${rate(n * roomRate(g.sides[team], live))}${caffeinated(g.sides[team], live) ? ' <span class="good">+coffee</span>' : ''}</p>`)
+  else if (live.k !== 'frame') lines.push(`<p>${info.blurb}</p>`)
   if (team !== me && match?.phase === 'playing') lines.push(g.sides[me!].target === live.id
-    ? `<p class="bad">Targeted: your snacks and drones go here. Click again to stop.</p>`
-    : `<p class="dim">Click to focus your snacks and drones on it.</p>`)
-  if (team === me && live.paid) lines.push(`<p class="dim">Insured for ${money(live.paid * INSURANCE)}.</p>`)
+    ? `<p class="bad">Targeted. Click again to stop.</p>` : `<p class="dim">Click to target it.</p>`)
   return lines.join('')
 }
 
@@ -378,10 +405,7 @@ window.addEventListener('keydown', e => {
   if (k === 'escape') pick(null)
   else if (k === 'm') $('mute').click()
   else if (k === 'f') view?.focus()
-  else {
-    const kind = BUILDABLE.find(b => KEY[b] === k)
-    if (kind) pick(placing === kind ? null : kind)
-  }
+  else if (SLOT_KEYS.includes(k) && k.length === 1) slotKey(SLOT_KEYS.indexOf(k))
 })
 
 createView($('stage')).then(v => {
@@ -419,7 +443,7 @@ createView($('stage')).then(v => {
   if (greet) welcome()
   render()
   // Coming back to a match in progress (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
-  if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { connect(); return }
+  if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { auto = !!sessionStorage.getItem('live'); connect(); return }
   v.intro().then(() => {
     $('title').hidden = false
     $('play').focus()
