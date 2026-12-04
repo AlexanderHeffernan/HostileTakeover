@@ -38,6 +38,8 @@ export interface View {
   placing(k: Kind | null): void
   wake(): void
   sound: StreetAudio
+  /** The room under a world point, if any. */
+  roomAt(wx: number, wy: number): Hover | null
   /** Jump the camera to your own tower, its top floors in view. */
   focus(): void
   /** Where a room of width w goes when the pointer is at this world point, in your tower's columns and floors. */
@@ -394,7 +396,7 @@ export async function createView(host: HTMLElement): Promise<View> {
         if (rm) { const [x, y] = muzzle(e.team, rm); tracers.push({ x0: x, y0: y, x1: e.x, y1: e.y, t: now }) }
         burst(e.x, e.y, 14, [0xffffff, 0x9fe3ff, 0xc9a26a], 80, 0.3, 0.6)
       } else if (e.e === 'destroy') {
-        const r = rect(e.team, { id: 0, k: e.k, c: e.c, r: e.r, hp: 0, cd: 0 })
+        const r = rect(e.team, { id: 0, k: e.k, c: e.c, r: e.r, hp: 0, cd: 0, paid: 0 })
         for (let i = 0; i < KINDS[e.k].w * 3; i++) burst(r.x + Math.random() * r.w, r.y + Math.random() * r.h, 12, [0x9a9a9a, 0x6e6e6e, 0xf2e8d5, TEAM_TINT[e.team], 0xffffff], 140, 0.5, 1.2, 3)
         shake = Math.max(shake, e.k === 'lobby' ? 10 : 5)
       }
@@ -426,6 +428,14 @@ export async function createView(host: HTMLElement): Promise<View> {
         const r = rect(v.t, v.rm), w = r.w - 16
         marks.rect(r.x + 8, r.y + 3, w, 3).fill(0x1d1b22).rect(r.x + 8, r.y + 3, Math.max(1, Math.round(w * v.rm.hp / max)), 3).fill(v.rm.hp < max * 0.35 ? 0xe0483d : 0x7ed957)
       }
+    }
+    // The rival room your mailrooms are focused on wears a pulsing crosshair.
+    const tgt = last?.sides[TEAMS.find(t => t !== me)!].rooms.find(o => o.id === last!.sides[me].target)
+    if (tgt) {
+      const q = rect(TEAMS.find(t => t !== me)!, tgt), a = 0.6 + 0.4 * Math.sin(now * 8), cx = q.x + q.w / 2, cy = q.y + q.h / 2
+      marks.rect(q.x + 1, q.y + 1, q.w - 2, q.h - 2).stroke({ width: 2, color: 0xffe48a, alpha: a })
+        .moveTo(cx - 12, cy).lineTo(cx - 4, cy).moveTo(cx + 4, cy).lineTo(cx + 12, cy)
+        .moveTo(cx, cy - 12).lineTo(cx, cy - 4).moveTo(cx, cy + 4).lineTo(cx, cy + 12).stroke({ width: 2, color: 0xffe48a, alpha: a })
     }
     // Placing: every free spot is outlined; the one under the pointer shows the room itself.
     spots.clear()
@@ -676,6 +686,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     },
     placing(k) { placingKind = k; if (k) view.onHover(null, 0, 0) },
     wake() { reset(); resize() },
+    roomAt: (wx, wy) => roomAt(wx, wy),
     focus() {
       if (!last) return
       const top = Math.max(...last.sides[me].rooms.map(o => o.r))

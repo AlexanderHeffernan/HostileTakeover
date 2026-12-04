@@ -2,7 +2,7 @@ import '@fontsource/pixelify-sans/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, income, KINDS, MAIL, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, SECURITY, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, MAIL, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, SECURITY, working,
   type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -66,14 +66,14 @@ function play(a: Action) {
   if (act(c, me, a)) return
   send(a)
   pending.push({ a, at: performance.now() })
-  sfx.build()
+  if (a.k === 'build') sfx.build(); else sfx.select()
   match = { ...match!, game: c }
   view?.update(c, me)
   render()
 }
 function predict(g: Game): Game {
   const s = g.sides[me!]
-  pending = pending.filter(p => performance.now() - p.at < 1500 && at(s, p.a.c, p.a.r)?.k !== p.a.what)
+  pending = pending.filter(p => p.a.k === 'build' && performance.now() - p.at < 1500 && at(s, p.a.c, p.a.r)?.k !== p.a.what)
   if (!pending.length) return g
   const c = structuredClone(g)
   for (const p of pending) act(c, me!, p.a)
@@ -86,14 +86,14 @@ document.addEventListener('visibilitychange', () => {
   if (!ws || ws.readyState > 1) connect()
 })
 
-// The music builds with the match: calm while both sides just build, fun once the parcels start flying (or after
+// The music builds with the match: calm while both sides just build, fun once the market opens with a mailroom built (or after
 // 2 minutes), and intense once a lobby is hurt, a side is down to a few rooms, or after 6 minutes. It never calms back down.
 let peak = 1
 function intensity(g: Game) {
   if (g.t < 1) peak = 1
   const lobbies = TEAMS.map(t => g.sides[t].rooms.find(r => r.k === 'lobby'))
   const hurt = lobbies.some(l => l && l.hp < KINDS.lobby.hp * 0.7)
-  const fired = g.shots.length > 0 || TEAMS.some(t => g.sides[t].rooms.some(r => r.k === 'mailroom'))
+  const fired = open(g) && TEAMS.some(t => g.sides[t].rooms.some(r => r.k === 'mailroom'))
   peak = Math.max(peak, hurt || g.t > 360 ? 3 : fired || g.t > 120 ? 2 : 1)
   return peak
 }
@@ -106,7 +106,8 @@ function sounds(g: Game) {
     else if (e.e === 'miss') sfx.miss()
     else if (e.e === 'destroy' && !e.fell) sfx.destroy(e.k === 'lobby')
     else if (e.e === 'hire' && e.team === me) sfx.hire()
-    if (e.e === 'destroy' && e.team === me && e.lost) toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}. ${e.lost} staff lost.`)
+    if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.lost ? ` ${e.lost} staff lost.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
+    if (e.e === 'open') { sfx.bell(); toast('Ding ding! The market is open. Mailrooms and security are live.') }
   }
 }
 
@@ -190,7 +191,7 @@ tipOn($('staff'), () => {
     <p>${Math.min(s.staff, d)} working at ${d} desk${d === 1 ? '' : 's'}${d > s.staff ? `, <b class="good">${d - s.staff} free</b>` : ''}.</p>
     <p>Staff only earn at a desk. Cubicles hold 2; the lobby has 1.</p>
     ${notRecruiting(s) ? `<p class="bad">${notRecruiting(s)}</p>` : `<p class="good">Next hire in ${Math.ceil(s.hire)}s.</p>`}
-    <p>New staff are free: each Recruiting room brings someone in every ${RECRUIT}s while a desk is free.</p>
+    <p>HR: ${s.staff}/${hrRoom(s)} staff. Each Recruiting room looks after ${HR_CAP} more and brings someone in every ${RECRUIT}s, free, while a desk is free.</p>
     <p class="dim">When a room falls, the staff working in it go with it.</p>`
 })
 tipOn($('rival'), () => {
@@ -206,7 +207,8 @@ tipOn($('help'), () => `<h3>Controls</h3>
   <p><kbd>1</kbd>–<kbd>${BUILDABLE.length}</kbd> pick a room</p>
   <p><kbd>F</kbd> jump to your tower · <kbd>M</kbd> sound</p>
   <p>Drag or <kbd>WASD</kbd> to pan · scroll to zoom</p>
-  <p><kbd>Esc</kbd> or right-click stops placing</p>`)
+  <p><kbd>Esc</kbd> or right-click stops placing</p>
+  <p>Click a rival room to focus your mailrooms on it</p>`)
 
 // ---------- the build bar ----------
 function buildHtml(k: Kind) {
@@ -217,12 +219,14 @@ function buildHtml(k: Kind) {
     k === 'cubicles' ? `<p>2 desks. On floor 1 they pay ${rate(deskRate(1) * 2)}, on floor 5 ${rate(deskRate(5) * 2)} when staffed.</p>` :
     k === 'mailroom' ? `<p>Fires every ${MAIL.reload}s for ${MAIL.dmg} damage, +${Math.round(MAIL.drop * 100)}% per floor it drops. Reaches ${cells(range(1))} cells from floor 1, ${cells(range(6))} from floor 6.</p>` :
     k === 'security' ? `<p>Shoots down a rival parcel within ${cells(SECURITY.radius)} cells, every ${SECURITY.reload}s.</p>` :
-    k === 'recruiting' ? `<p>Each one brings in a free member of staff every ${RECRUIT}s while you have a free desk.</p>` :
+    k === 'recruiting' ? `<p>Each one looks after ${HR_CAP} staff and brings in a free hire every ${RECRUIT}s while you have a free desk. When HR is full, build another.</p>` :
     k === 'coffee' ? `<p>Reaches desk rooms that touch the 3×3 block around it. More coffee rooms don't stack.</p>` :
     k === 'frame' ? `<p>The cheapest way up. Rooms need more than half their width held up from below.</p>` : ''
   return `<h3>${info.name} <kbd>${BUILDABLE.indexOf(k) + 1}</kbd></h3>
-    <p class="meta"><span class="${s.cash < price(s, k) ? 'bad' : ''}">${money(price(s, k))}</span> · ${info.w} cell${info.w > 1 ? 's' : ''} wide · ${info.hp} hp</p>
+    <p class="meta"><span class="${s.cash < price(game()!, me!, k) ? 'bad' : ''}">${money(price(game()!, me!, k))}</span> · ${info.w} cell${info.w > 1 ? 's' : ''} wide · ${info.hp} hp</p>
     ${GROWTH[k] > 1 ? `<p class="dim">Each one you own makes the next ${Math.round((GROWTH[k] - 1) * 100)}% dearer.</p>` : ''}
+    ${bailedOut(game()!, me!) ? `<p class="good">Bailout: ${Math.round(BAILOUT.off * 100)}% off while you're ${BAILOUT.floors}+ floors behind.</p>` : ''}
+    ${(k === 'mailroom' || k === 'security') && !open(game()!) ? `<p class="bad">Holds fire until the market opens.</p>` : ''}
     <p>${info.blurb}</p>${extra}`
 }
 function setupBuildBar() {
@@ -288,8 +292,9 @@ function render() {
   $('rival').innerHTML = `<b>${NAME[other(me)]}</b> <span>${rs.staff} staff · ${rate(income(rs))} · ${floors(rs.rooms)} floors</span>`
   for (const b of $('build').querySelectorAll<HTMLElement>('.card')) {
     const k = b.dataset.k as Kind
-    b.classList.toggle('poor', s.cash < price(s, k))
-    b.querySelector('.cost')!.textContent = money(price(s, k))
+    b.classList.toggle('poor', s.cash < price(g, me, k))
+    b.querySelector('.cost')!.textContent = money(price(g, me, k))
+    b.classList.toggle('sale', bailedOut(g, me))
     b.classList.toggle('on', placing === k)
   }
   $('hint').hidden = !placing
@@ -303,7 +308,13 @@ function frame() {
     $('cash-n').textContent = money(cashNow())
     $('cash-r').textContent = `+${rate(income(s))}`
     $('staff-n').textContent = String(s.staff)
-    $('staff-d').textContent = `${Math.min(s.staff, desks(s))}/${desks(s)} desks`
+    const hrFull = recruiters(s) > 0 && s.staff >= hrRoom(s) && s.staff < desks(s)
+    $('staff-d').textContent = hrFull ? 'HR full!' : `${Math.min(s.staff, desks(s))}/${desks(s)} desks`
+    $('staff').classList.toggle('alert', hrFull)
+    // Before the opening bell, a countdown; it goes once the market opens.
+    const g = game()!, left = Math.ceil(OPEN_AT - g.t)
+    $('bell').hidden = open(g) || match!.phase !== 'playing'
+    if (!$('bell').hidden) $('bell').innerHTML = `Market opens in <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`
   }
   if (tipFor || roomTip) drawTip()
   requestAnimationFrame(frame)
@@ -324,6 +335,10 @@ function roomHtml(team: Team, rm: Room) {
   if (live.k === 'mailroom') lines.push(`<p>Reaches ${cells(range(live.r))} cells.</p>`)
   if (live.k === 'security') lines.push(`<p>Guards ${cells(SECURITY.radius)} cells around it.</p>`)
   if (live.k === 'lobby') lines.push(`<p class="dim">Lose it and the company goes under.</p>`)
+  if (team !== me && match?.phase === 'playing') lines.push(g.sides[me!].target === live.id
+    ? `<p class="bad">Targeted: every mailroom in reach fires here. Click again to stop.</p>`
+    : `<p class="dim">Click to focus your mailrooms on it.</p>`)
+  if (team === me && live.paid) lines.push(`<p class="dim">Insured for ${money(live.paid * INSURANCE)}.</p>`)
   return lines.join('')
 }
 
@@ -350,14 +365,24 @@ createView($('stage')).then(v => {
   }
   v.onTap = (wx, wy) => {
     const g = game()
-    if (!g || !me || match?.phase !== 'playing' || !placing) return
+    if (!g || !me || match?.phase !== 'playing') return
+    if (!placing) {
+      // Tap a rival room to point every mailroom that can reach it there; tap it again to go back to random fire.
+      const h = v.roomAt(wx, wy)
+      if (h && h.team !== me) {
+        const room = g.sides[me].target === h.room.id ? null : h.room.id
+        play({ k: 'target', room })
+        toast(room ? `Mailrooms focused on their ${KINDS[h.room.k].name}.` : 'Mailrooms back to firing at will.')
+      }
+      return
+    }
     const [c, r] = v.spot(wx, wy, KINDS[placing].w)
     if (c < 0) return // a click elsewhere just pans or does nothing
     const why = canBuild(g, me, placing, c, r)
     if (why) { toast(why); sfx.error(); return }
     play({ k: 'build', what: placing, c, r })
     // Keep placing while you can afford another; the bar shows when you can't.
-    if (g.sides[me].cash - price(g.sides[me], placing) < price(g.sides[me], placing) * GROWTH[placing]) pick(null)
+    if (g.sides[me].cash - price(g, me, placing) < price(g, me, placing) * GROWTH[placing]) pick(null)
   }
   if (match?.game && me) v.update(match.game, me)
   if (greet) welcome()

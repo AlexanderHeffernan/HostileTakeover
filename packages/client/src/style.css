@@ -67,6 +67,12 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3
 .card.poor .cost { color: var(--bad); }
 #hint { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); padding: 4px 10px; font-size: 14px; white-space: nowrap; }
 #hint b { font-weight: 400; }
+/* The countdown to the opening bell, top centre. */
+#bell { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); top: calc(10px + var(--safe-t)); padding: 6px 16px; font-size: 18px; }
+#bell b { font-weight: 400; color: var(--bad); }
+#staff.alert { animation: alert 1s steps(2) infinite; }
+@keyframes alert { 50% { filter: brightness(1.35); } }
+.card.sale .cost::after { content: ' -20%'; color: var(--good); font-size: 10px; }
 
 /* Tooltips: one at a time, near what they explain. */
 #tip { position: fixed; z-index: 30; max-width: 300px; padding: 8px 12px 10px; pointer-events: none; background: var(--ink); color: #f4f1e8; border: 3px solid var(--ink);
