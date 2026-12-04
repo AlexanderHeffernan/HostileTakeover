@@ -2,7 +2,7 @@
 // Art is nearest-neighbour scaled; the camera settles on whole (or, on dense screens, half) zoom levels so pixels stay square.
 import { Application, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js'
 import { CELL, TEAMS, type Team } from '../../shared/src/protocol.ts'
-import { caffeinated, canBuild, COLS, GRAVITY, KINDS, muzzle, rect, TOWER_COL, TOWER_W, working, type Game, type Kind, type Room } from '../../shared/src/game.ts'
+import { caffeinated, canBuild, COLS, face, GRAVITY, KINDS, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
 
 declare const __V__: string
 
@@ -44,6 +44,8 @@ export interface View {
   focus(): void
   /** Where a room of width w goes when the pointer is at this world point, in your tower's columns and floors. */
   spot(wx: number, wy: number, w: number): [c: number, r: number]
+  /** Where a wall fixture goes for this world point: your facing column and the floor under the pointer. */
+  wallSpot(wx: number, wy: number): [c: number, r: number]
   onTap: (wx: number, wy: number) => void
   onCancel: () => void
   onHover: (h: Hover | null, sx: number, sy: number) => void
@@ -68,12 +70,13 @@ function pixel(i: HTMLImageElement, x: number, y: number) {
 }
 
 export async function createView(host: HTMLElement): Promise<View> {
-  const [skyImg, farImg, midImg, parcelImg, parcelTeam, staffImg, staffTeam, ...rest] = await Promise.all([
+  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, staffImg, staffTeam, ...rest] = await Promise.all([
     loadImg('/sky.png'), loadImg('/city_far.png'), loadImg('/city_mid.png'),
-    loadImg('/sprites/parcel.png'), loadImg('/sprites/parcel_team.png'),
+    loadImg('/sprites/paper.png'), loadImg('/sprites/stapler.png'), loadImg('/sprites/can.png'), loadImg('/sprites/chips.png'),
+    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'),
     loadImg('/sprites/staff_strip.png'), loadImg('/sprites/staff_strip_team.png'),
     ...[1, 2, 3, 4].map(n => loadImg(`/sprites/car_${n}.png`)), loadImg('/sprites/police.png'), loadImg('/sprites/police_lights.png'),
-    ...KIND_LIST.flatMap(k => [loadImg(`/rooms/${k}.png`), loadImg(`/rooms/${k}_team.png`)]),
+    ...KIND_LIST.flatMap(k => KINDS[k].wall ? [loadImg(`/walls/wall_${k}.png`), loadImg(`/walls/wall_${k}_team.png`)] : [loadImg(`/rooms/${k}.png`), loadImg(`/rooms/${k}_team.png`)]),
   ])
   const carTex = rest.splice(0, 4).filter(i => i).map(i => texOf(i!))
   const [policeImg, policeLightsImg] = rest.splice(0, 2), policeLights = strip(policeLightsImg, 2), roomImgs = rest
@@ -86,6 +89,8 @@ export async function createView(host: HTMLElement): Promise<View> {
     return Array.from({ length: n }, (_, k) => new Texture({ source: t.source, frame: new Rectangle(k * w, 0, w, t.height) }))
   }
   const staffFrames = strip(staffImg), staffTeamFrames = strip(staffTeam)
+  const droneFrames = strip(droneImg, 2), droneTeamFrames = strip(droneTeam, 2), fireFrames = strip(fireImg, 4)
+  const shotTex = { paper: [paperImg, staplerImg], lob: [canImg, chipsImg] }
 
   const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)))
   const app = new Application()
@@ -117,6 +122,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   const farTraffic = world.addChild(new Container()) // behind the towers
   const spots = world.addChild(new Graphics()) // where the chosen room can go
   const roomLayer = world.addChild(new Container())
+  const wallLayer = world.addChild(new Container()) // fixtures bolted to the facing walls
   const staffLayer = world.addChild(new Container())
   const nearTraffic = world.addChild(new Container()) // in front of reception
   const ghost = world.addChild(new Container())
@@ -157,9 +163,11 @@ export async function createView(host: HTMLElement): Promise<View> {
   interface Car { s: Container; x: number; v: number; pan?: number; lights?: Sprite; siren?: ReturnType<StreetAudio['siren']> }
   interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; c: number; s: number; grav: number }
   const rooms = new Map<string, RoomView>()
+  interface WallView { box: Container; fire?: Sprite; w: Wall; t: Team }
+  const walls = new Map<string, WallView>()
   const workers = new Map<string, Worker>()
   const cars: Car[] = []
-  const shots = new Map<number, { box: Container; x: number; y: number; vx: number; vy: number; at: number }>()
+  const shots = new Map<number, { box: Container; kind: Shot['kind']; x: number; y: number; vx: number; vy: number; at: number; rotor?: [Sprite, Sprite | null] }>()
   const bits: Bit[] = []
   const tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = []
   let last: Game | undefined, me: Team = 'blue', placingKind: Kind | null = null, hover: [number, number] | null = null
@@ -207,6 +215,31 @@ export async function createView(host: HTMLElement): Promise<View> {
       v.box.position.set(r.x, r.y)
     }
     for (const [id, v] of rooms) if (!seen.has(id)) { v.box.destroy({ children: true }); rooms.delete(id) }
+  }
+
+  // Wall fixtures: art faces right (blue's facing side) and is mirrored for red. Keyed by floor and kind, like rooms.
+  function syncWalls(g: Game) {
+    const seen = new Set<string>()
+    for (const team of TEAMS) for (const w of g.sides[team].walls) {
+      const key = `${team}:${w.k}:${w.r}`
+      seen.add(key)
+      let v = walls.get(key)
+      if (!v) {
+        const { box, team: tm } = roomBox(w.k, team)
+        void tm
+        box.pivot.x = team === 'red' ? WALL_W : 0
+        let fire: Sprite | undefined
+        if (w.k === 'firewall' && fireFrames) { fire = box.addChild(new Sprite(fireFrames[0])) }
+        wallLayer.addChild(box)
+        v = { box, fire, w, t: team }
+        walls.set(key, v)
+        if (!first) { const q = wallRect(team, w.r); burst(q.x + q.w / 2, q.y + q.h / 2, 10, [0xd8d2c4, 0xffffff], 50, 0.4, 0.6) }
+      }
+      v.w = w
+      const q = wallRect(team, w.r)
+      v.box.position.set(q.x, q.y)
+    }
+    for (const [k, v] of walls) if (!seen.has(k)) { v.box.destroy({ children: true }); walls.delete(k) }
   }
 
   // One figure per staffed desk. They work at the desk, and now and then walk to the water cooler, or to a
@@ -371,9 +404,19 @@ export async function createView(host: HTMLElement): Promise<View> {
       let v = shots.get(sh.id)
       if (!v) {
         const box = shotLayer.addChild(new Container())
-        if (parcelImg) { const b = box.addChild(new Sprite(texOf(parcelImg))); b.anchor.set(0.5) }
-        if (parcelTeam) { const t = box.addChild(new Sprite(texOf(parcelTeam))); t.anchor.set(0.5); t.tint = TEAM_TINT[sh.team] }
-        v = { box, x: sh.x, y: sh.y, vx: sh.vx, vy: sh.vy, at: now }
+        let rotor: [Sprite, Sprite | null] | undefined
+        if (sh.kind === 'drone') {
+          if (droneFrames) {
+            const b = box.addChild(new Sprite(droneFrames[0])), t = droneTeamFrames ? box.addChild(new Sprite(droneTeamFrames[0])) : null
+            b.anchor.set(0.5); if (t) { t.anchor.set(0.5); t.tint = TEAM_TINT[sh.team] }
+            rotor = [b, t]
+          }
+        } else {
+          // Every other sheet is a stapler; every other snack is a bag of chips.
+          const img = shotTex[sh.kind][sh.id % 3 === 0 ? 1 : 0]
+          if (img) box.addChild(new Sprite(texOf(img))).anchor.set(0.5)
+        }
+        v = { box, kind: sh.kind, x: sh.x, y: sh.y, vx: sh.vx, vy: sh.vy, at: now, rotor }
         shots.set(sh.id, v)
       }
       Object.assign(v, { x: sh.x, y: sh.y, vx: sh.vx, vy: sh.vy, at: now })
@@ -392,9 +435,21 @@ export async function createView(host: HTMLElement): Promise<View> {
       } else if (e.e === 'miss') {
         burst(e.x, e.y, 10, [0xb8b4ac, 0x8f8b84, 0xc9a26a], 70, 0.9, 1)
       } else if (e.e === 'block') {
-        const rm = g.sides[e.team].rooms.find(o => o.id === e.room)
-        if (rm) { const [x, y] = muzzle(e.team, rm); tracers.push({ x0: x, y0: y, x1: e.x, y1: e.y, t: now }) }
-        burst(e.x, e.y, 14, [0xffffff, 0x9fe3ff, 0xc9a26a], 80, 0.3, 0.6)
+        const q = wallRect(e.team, e.r)
+        if (e.k === 'jammer') {
+          // A zap from the antenna, and the drone tumbles down in pieces.
+          tracers.push({ x0: q.x + q.w / 2, y0: q.y + 14, x1: e.x, y1: e.y, t: now })
+          burst(e.x, e.y, 16, [0xffe48a, 0xffffff, 0x6e6e6e, TEAM_TINT[e.team === 'blue' ? 'red' : 'blue']], 70, 0.1, 1)
+        } else if (e.k === 'firewall') {
+          burst(e.x, e.y, 16, [0xffb03a, 0xff6a2a, 0xffe48a, 0x4a4a4a], 60, 1.2, -0.3)
+        } else {
+          burst(e.x, e.y, 6, [0xe0483d, 0xf0c040, 0xffffff], 30, 0.2, 0.4)
+          const v = walls.get(`${e.team}:net:${e.r}`)
+          if (v) v.box.scale.y = 1.08 // the net sags with the catch
+        }
+      } else if (e.e === 'unbolt') {
+        const q = wallRect(e.team, e.r)
+        burst(q.x + q.w / 2, q.y + q.h / 2, 14, [0x9a9a9a, 0x6e6e6e, TEAM_TINT[e.team]], 90, 0.4, 1.2, 3)
       } else if (e.e === 'destroy') {
         const r = rect(e.team, { id: 0, k: e.k, c: e.c, r: e.r, hp: 0, cd: 0, paid: 0 })
         for (let i = 0; i < KINDS[e.k].w * 3; i++) burst(r.x + Math.random() * r.w, r.y + Math.random() * r.h, 12, [0x9a9a9a, 0x6e6e6e, 0xf2e8d5, TEAM_TINT[e.team], 0xffffff], 140, 0.5, 1.2, 3)
@@ -407,10 +462,21 @@ export async function createView(host: HTMLElement): Promise<View> {
   function draw(dt: number) {
     // Shots carry on along their arc between snapshots.
     for (const v of shots.values()) {
-      const t = now - v.at
-      const x = v.x + v.vx * t, y = v.y + v.vy * t + 0.5 * GRAVITY * t * t
+      const t = Math.min(0.15, now - v.at)
+      const x = v.x + v.vx * t, y = v.y + v.vy * t + (v.kind === 'lob' ? 0.5 * GRAVITY * t * t : 0)
       v.box.position.set(Math.round(x), Math.round(y))
-      v.box.rotation = Math.round(((now * 7) % (Math.PI * 2)) / (Math.PI / 4)) * (Math.PI / 4)
+      if (v.kind === 'lob') v.box.rotation = Math.round(((now * 7) % (Math.PI * 2)) / (Math.PI / 4)) * (Math.PI / 4)
+      else if (v.kind === 'paper') v.box.rotation = Math.round(Math.sin(now * 20 + v.x) * 2) * (Math.PI / 8) // fluttering
+      else if (v.rotor && droneFrames) {
+        const f = Math.floor(now * 16) % 2
+        v.rotor[0].texture = droneFrames[f]
+        if (v.rotor[1] && droneTeamFrames) v.rotor[1].texture = droneTeamFrames[f]
+        v.box.scale.x = v.vx < -1 ? -1 : v.vx > 1 ? 1 : v.box.scale.x
+      }
+    }
+    for (const v of walls.values()) {
+      if (v.fire && fireFrames) v.fire.texture = fireFrames[Math.floor(now * 10 + v.w.r) % fireFrames.length]
+      if (v.w.k === 'net') { v.box.scale.y += (1 - v.box.scale.y) * Math.min(1, dt * 4); v.box.alpha = v.w.cd > 0 ? 0.55 : 1 }
     }
     // Rooms pop in when built and flash when hit.
     marks.clear()
@@ -440,7 +506,29 @@ export async function createView(host: HTMLElement): Promise<View> {
     // Placing: every free spot is outlined; the one under the pointer shows the room itself.
     spots.clear()
     ghost.visible = false
-    if (placingKind && last) {
+    if (placingKind && last && KINDS[placingKind].wall) {
+      const s = last.sides[me], top = Math.max(...s.rooms.map(o => o.r))
+      for (let r = 0; r <= top; r++) {
+        if (canBuild({ ...last, sides: { ...last.sides, [me]: { ...s, cash: 1e9 } } }, me, placingKind, face(me), r)) continue
+        const q = wallRect(me, r)
+        spots.rect(q.x + 2, q.y + 2, q.w - 4, q.h - 4).fill({ color: 0xffffff, alpha: 0.12 }).stroke({ width: 1, color: 0xffffff, alpha: 0.7 })
+      }
+      if (hover) {
+        const [c, r] = view.wallSpot(hover[0], hover[1])
+        if (c >= 0 && r >= 0) {
+          const ok = !canBuild(last, me, placingKind, c, r), q = wallRect(me, r)
+          ghostBase.texture = roomTex[placingKind].base ?? Texture.EMPTY
+          ghostTeam.texture = roomTex[placingKind].team ?? Texture.EMPTY
+          ghostTeam.tint = TEAM_TINT[me]
+          ghostBase.tint = ok ? 0xffffff : 0xff8070
+          ghost.scale.x = me === 'red' ? -1 : 1
+          ghost.pivot.x = me === 'red' ? WALL_W : 0
+          ghost.position.set(q.x, q.y)
+          ghost.visible = true
+          marks.rect(q.x, q.y, q.w, q.h).stroke({ width: 2, color: ok ? 0x7ed957 : 0xe0483d })
+        }
+      }
+    } else if (placingKind && last) {
       const w = KINDS[placingKind].w
       const top = Math.max(...last.sides[me].rooms.map(o => o.r)) + 1
       for (let r = 1; r <= top; r++) for (let c = 0; c + w <= TOWER_W; c++) {
@@ -678,6 +766,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       const tall = Math.max(...TEAMS.flatMap(t => g.sides[t].rooms.map(o => o.r)))
       WORLD.y0 = -Math.max(16, tall + 7) * CELL
       syncRooms(g)
+      syncWalls(g)
       syncWorkers(g, hired)
       syncShots(g)
       if (!first) events(g)
@@ -701,6 +790,12 @@ export async function createView(host: HTMLElement): Promise<View> {
       const c = Math.max(0, Math.min(TOWER_W - w, Math.round(local - w / 2)))
       return [c, Math.floor(-wy / CELL)]
     },
+    wallSpot(wx, wy) {
+      // Anywhere over your tower or the strip outside its facing wall picks that floor.
+      const x0 = TOWER_COL[me] * CELL - (me === 'red' ? WALL_W : 0), x1 = (TOWER_COL[me] + TOWER_W) * CELL + (me === 'blue' ? WALL_W : 0)
+      if (wx < x0 || wx >= x1) return [-1, -1]
+      return [face(me), Math.floor(-wy / CELL)]
+    },
     sound: { road() {}, pass() {}, siren: () => ({ set() {}, stop() {} }) },
     onTap: () => {},
     onCancel: () => {},
@@ -711,7 +806,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       if (c) return c
       c = document.createElement('canvas')
       const { base, team: tm } = roomArt[k]
-      c.width = base?.width ?? KINDS[k].w * CELL; c.height = base?.height ?? CELL
+      c.width = base?.width ?? (KINDS[k].wall ? WALL_W : KINDS[k].w * CELL); c.height = base?.height ?? CELL
       const g = c.getContext('2d')!
       if (team === 'red') { g.translate(c.width, 0); g.scale(-1, 1) }
       if (base) g.drawImage(base, 0, 0)
@@ -732,6 +827,6 @@ export async function createView(host: HTMLElement): Promise<View> {
       return c
     },
   }
-  if (location.search.includes('debug')) Object.assign(window, { __view: { app, world, cam, rooms, workers, cars, addPolice } })
+  if (location.search.includes('debug')) Object.assign(window, { __view: { app, world, cam, rooms, walls, workers, cars, addPolice } })
   return view
 }
