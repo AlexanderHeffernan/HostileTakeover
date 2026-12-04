@@ -27,10 +27,14 @@ export const KINDS: Record<Kind, KindInfo> = {
   controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'copycenter', 'breakroom', 'mailroom']
-export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...ATTACKS, 'firewall', 'serverfarm', 'security', 'controlroom']
+export const DEFENCES: Kind[] = ['firewall', 'serverfarm', 'security', 'controlroom']
+/** Rooms that wait for the opening bell, so the first 90 seconds are only about building up. */
+export const AFTER_BELL: Kind[] = [...ATTACKS, ...DEFENCES]
+export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...AFTER_BELL]
 /** Next-tier rooms: build this many of the tier below and the next one is yours for the rest of the match. */
+export const TIER_UP = 6
 export const UNLOCK: Partial<Record<Kind, { after: Kind; n: number }>> = {
-  copycenter: { after: 'printroom', n: 3 }, mailroom: { after: 'breakroom', n: 3 }, serverfarm: { after: 'firewall', n: 3 }, controlroom: { after: 'security', n: 3 },
+  copycenter: { after: 'printroom', n: TIER_UP }, mailroom: { after: 'breakroom', n: TIER_UP }, serverfarm: { after: 'firewall', n: TIER_UP }, controlroom: { after: 'security', n: TIER_UP },
 }
 
 export const START_CASH = 250
@@ -175,7 +179,7 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
   const s = g.sides[team], info = KINDS[k]
   if (g.winner) return 'The match is over.'
   if (!BUILDABLE.includes(k)) return 'You cannot build that.'
-  if (ATTACKS.includes(k) && !open(g)) return 'Attack rooms can be built once the market opens.'
+  if (AFTER_BELL.includes(k) && !open(g)) return 'Attacks and defences open with the market.'
   const lock = locked(s, k)
   if (lock) return `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).`
   if (info.wall) {

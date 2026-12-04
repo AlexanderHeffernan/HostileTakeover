@@ -186,21 +186,23 @@ test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and s
   assert.equal(caffeinated(s2, s2.rooms[0]), false) // the lobby is out of reach
 })
 
-test('attack rooms can only be built once the opening bell rings, which rings once', () => {
+test('attack and defence rooms can only be built once the opening bell rings, which rings once', () => {
   const g = newGame(7); g.sides.blue.cash = 1e6
   build(g, 'frame', 2, 1)
-  assert.match(canBuild(g, 'blue', 'breakroom', 1, 1)!, /market opens/)
-  assert.equal(canBuild(g, 'blue', 'firewall', 2, 1), null, 'defences are fine before the bell')
+  assert.match(canBuild(g, 'blue', 'breakroom', 1, 1)!, /market/)
+  assert.match(canBuild(g, 'blue', 'firewall', 2, 1)!, /market/)
+  assert.match(canBuild(g, 'blue', 'security', 1, 1)!, /market/)
   run(g, OPEN_AT + 1)
   assert.equal(g.ev.filter(e => e.e === 'open').length, 1)
   assert.equal(canBuild(g, 'blue', 'breakroom', 1, 1), null)
 })
 
-test('the mailroom unlocks after three break rooms, and stays unlocked when they fall', () => {
+test('the mailroom unlocks after six break rooms, and stays unlocked when they fall', () => {
   const g = newGame(7), s = g.sides.blue; s.cash = 1e6; g.t = OPEN_AT
-  for (const c of [0, 1]) build(g, 'breakroom', c, 1)
-  assert.match(canBuild(g, 'blue', 'mailroom', 2, 1)!, /2\/3/)
-  build(g, 'breakroom', 2, 1)
+  for (const c of [0, 1, 2]) build(g, 'breakroom', c, 1)
+  for (const c of [0, 1]) build(g, 'breakroom', c, 2)
+  assert.match(canBuild(g, 'blue', 'mailroom', 2, 3)!, /5\/6/)
+  build(g, 'breakroom', 2, 2)
   assert.ok(g.ev.some(e => e.e === 'unlock' && e.k === 'mailroom'))
   s.rooms = s.rooms.filter(o => o.k !== 'breakroom')
   assert.equal(canBuild(g, 'blue', 'mailroom', 0, 1), null)
