@@ -21,8 +21,12 @@ const COOLER_X: Partial<Record<Kind, number>> = { cubicles: 112 } // just in fro
 const WORLD = { x0: -5 * CELL, x1: (COLS + 5) * CELL, y0: -16 * CELL, y1: 3 * CELL }
 const MIN_ZOOM = 0.5, MAX_ZOOM = 8
 const GROUND_PAD = 100 // CSS px of ground you can see below the road, at most
-// The sky darkens the higher you build: day blue, then deep blue, dusk violet, and night with stars past 60 floors.
-const SKY_STOPS: [floor: number, color: number][] = [[4, -1], [22, 0x1f63d6], [42, 0x3b47a8], [62, 0x2a2060], [90, 0x120f2c], [130, 0x07060f]]
+// Build high enough and you leave the sky: day blue, a deck of cloud around floor 25, deep blue, a violet edge of space
+// with the first stars, then black space past about floor 90 with a moon and the odd satellite.
+const SKY_STOPS: [floor: number, color: number][] = [[4, -1], [20, 0x1d5fd4], [34, 0x2443a8], [48, 0x2c2a7c], [62, 0x1d1550], [78, 0x0c0a26], [95, 0x040410]]
+const CLOUD_DECK = 25 // the floor whose bottom the cloud tops sit on
+const SPACE = { moon: 118, moonX: 0.62, satellite: 100 } // moonX: where the moon hangs, as a share of the screen width
+export const INTRO_FLOOR = 130 // the opening shot starts up here, among the stars
 const KIND_LIST = Object.keys(KINDS) as Kind[]
 
 /** The street's sounds, played by the sound module; the view says what is happening where. */
@@ -35,6 +39,8 @@ export interface StreetAudio {
 export interface Hover { team: Team; room: Room; screen: [number, number] }
 export interface View {
   update(g: Game, me: Team): void
+  /** The opening shot: start among the stars and sweep down to the street. Resolves when it lands. */
+  intro(): Promise<void>
   placing(k: Kind | null): void
   wake(): void
   sound: StreetAudio
@@ -70,10 +76,10 @@ function pixel(i: HTMLImageElement, x: number, y: number) {
 }
 
 export async function createView(host: HTMLElement): Promise<View> {
-  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, staffImg, staffTeam, ...rest] = await Promise.all([
+  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, deckImg, moonImg, satImg, staffImg, staffTeam, ...rest] = await Promise.all([
     loadImg('/sky.png'), loadImg('/city_far.png'), loadImg('/city_mid.png'),
     loadImg('/sprites/paper.png'), loadImg('/sprites/stapler.png'), loadImg('/sprites/can.png'), loadImg('/sprites/chips.png'),
-    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'),
+    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'), loadImg('/sky/cloud_deck.png'), loadImg('/sky/moon.png'), loadImg('/sky/satellite.png'),
     loadImg('/sprites/staff_strip.png'), loadImg('/sprites/staff_strip_team.png'),
     ...[1, 2, 3, 4].map(n => loadImg(`/sprites/car_${n}.png`)), loadImg('/sprites/police.png'), loadImg('/sprites/police_lights.png'),
     ...KIND_LIST.flatMap(k => KINDS[k].wall ? [loadImg(`/walls/wall_${k}.png`), loadImg(`/walls/wall_${k}_team.png`)] : [loadImg(`/rooms/${k}.png`), loadImg(`/rooms/${k}_team.png`)]),
@@ -103,6 +109,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   const WIDE = WORLD.x1 - WORLD.x0 + 12000, LEFT = WORLD.x0 - 6000
   const skyFill = world.addChild(new Graphics())
   const stars = world.addChild(new Graphics())
+  const twinkles: { x: number; y: number; k: number; a: number }[] = []
   const sky = world.addChild(new TilingSprite({ texture: texOf(skyImg!), width: WIDE, height: skyImg!.height }))
   // The city behind, flat facades at the same storey height as the towers: a hazy downtown, then a street of ordinary blocks.
   // They slide a little slower than the towers as you pan, but stay put vertically so heights compare honestly.
@@ -147,14 +154,36 @@ export async function createView(host: HTMLElement): Promise<View> {
       const c = i <= 0 ? stops[0][1] : mix(stops[i][1], stops[i - 1][1], (y + 4 - stops[i][0]) / (stops[i - 1][0] - stops[i][0]))
       skyFill.rect(LEFT, y, WIDE, 8).fill(i < 0 ? stops[0][1] : c)
     }
-    // A few faint stars from about floor 55 up, thicker toward the top. Seeded so both players see the same sky.
+    // Stars fade in from about floor 45 and are thick by the time the sky is black. Seeded, so both players see the same sky.
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    for (let i = 0; i < 900; i++) {
-      const f = 55 + Math.pow(rnd(), 0.6) * 260, x = LEFT + rnd() * WIDE
-      stars.rect(Math.round(x), Math.round(-f * CELL), 1, 1).fill({ color: 0xffffff, alpha: Math.min(0.85, (f - 55) / 60) * (0.4 + rnd() * 0.6) })
+    const tints = [0xffffff, 0xffffff, 0xffffff, 0xcfe0ff, 0xffe9c4]
+    for (let i = 0; i < 2600; i++) {
+      const f = 45 + Math.pow(rnd(), 0.75) * 300, x = Math.round(LEFT + rnd() * WIDE), y = Math.round(-f * CELL + rnd() * CELL)
+      stars.rect(x, y, 1, 1).fill({ color: tints[i % tints.length], alpha: Math.min(1, (f - 45) / 45) * (0.3 + rnd() * 0.7) })
+    }
+    // A faint band of the galaxy across the black, made of dim dust.
+    for (let i = 0; i < 5000; i++) {
+      const u = rnd() * WIDE, band = -(150 + (u / WIDE) * 60) * CELL, y = band + (rnd() + rnd() + rnd() - 1.5) * 5 * CELL
+      stars.rect(Math.round(LEFT + u), Math.round(y), 1, 1).fill({ color: rnd() < 0.5 ? 0x8f86c9 : 0xb8b0e8, alpha: 0.12 + rnd() * 0.18 })
+    }
+    // Brighter stars that twinkle, as little crosses.
+    for (let i = 0; i < 160; i++) {
+      const f = 60 + Math.pow(rnd(), 0.8) * 260
+      twinkles.push({ x: Math.round(LEFT + rnd() * WIDE), y: Math.round(-f * CELL), k: rnd() * 10, a: Math.min(1, (f - 60) / 30) })
     }
   }
+  const twinkleFx = world.addChild(new Graphics())
+  world.setChildIndex(twinkleFx, world.getChildIndex(stars) + 1)
+  // The moon hangs far off and barely moves as you pan; a satellite drifts across now and then.
+  const moon = moonImg ? world.addChildAt(new Sprite(texOf(moonImg)), world.getChildIndex(stars) + 1) : null
+  if (moon) { moon.scale.set(2); moon.anchor.set(0.5) }
+  const sat = satImg ? world.addChildAt(new Sprite(texOf(satImg)), world.getChildIndex(stars) + 1) : null
+  let satX = 0
+  if (sat) { sat.anchor.set(0.5); sat.y = -SPACE.satellite * CELL; satX = WORLD.x0 - 2000 }
+  // The tops of a sea of cloud, which a tall enough tower punches up through.
+  const deck = deckImg ? world.addChildAt(new TilingSprite({ texture: texOf(deckImg), width: WIDE, height: deckImg.height }), world.getChildIndex(stars) + 1) : null
+  if (deck) { deck.tileScale.set(2); deck.height = deckImg!.height * 2; deck.position.set(LEFT, -(CLOUD_DECK + 1) * CELL - deck.height + 40); deck.alpha = 0.95 }
 
   // ---------- state mirrored from the server ----------
   interface RoomView { box: Container; base: Sprite; team: Sprite; rm: Room; t: Team; flash: number; pop: number }
@@ -229,7 +258,7 @@ export async function createView(host: HTMLElement): Promise<View> {
         void tm
         box.pivot.x = team === 'red' ? WALL_W : 0
         let fire: Sprite | undefined
-        if (w.k === 'firewall' && fireFrames) { fire = box.addChild(new Sprite(fireFrames[0])) }
+        if (w.k === 'firewall' && fireFrames) fire = box.addChildAt(new Sprite(fireFrames[0]), 0) // flames behind the grate bars
         wallLayer.addChild(box)
         v = { box, fire, w, t: team }
         walls.set(key, v)
@@ -596,6 +625,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, t * STEP))
   }
   const cam = { x: 0, y: 0, z: 1 }
+  let flight: { t0: number; dur: number; from: number; to: number; done: () => void } | undefined
   let anim: { from: number; to: number; t0: number; fx: number; fy: number } | undefined
   const animateZoom = (to: number, fx0: number, fy0: number) => { anim = { from: cam.z, to, t0: now, fx: fx0, fy: fy0 } }
   function clampPan() {
@@ -626,12 +656,18 @@ export async function createView(host: HTMLElement): Promise<View> {
   app.ticker.add(t => {
     const dt = Math.min(0.1, t.deltaMS / 1000)
     now += dt
+    if (flight) {
+      // Quartic ease in and out: a slow drift among the stars, a plunge through the sky, then it settles on the street.
+      const k = Math.min(1, (now - flight.t0) / flight.dur), e = k < 0.5 ? 8 * k ** 4 : 1 - (-2 * k + 2) ** 4 / 2
+      cam.y = flight.from + (flight.to - flight.from) * e
+      if (k >= 1) { shake = 3; const done = flight.done; flight = undefined; clampPan(); done() }
+    }
     if (anim) {
       const k = Math.min(1, (now - anim.t0) / 0.16)
       setZoom(anim.from + (anim.to - anim.from) * (1 - Math.pow(1 - k, 3)), anim.fx, anim.fy)
       if (k >= 1) anim = undefined
     }
-    if (keys.size) {
+    if (keys.size && !flight) {
       const v = 700 * dpr * dt, k = (a: string, b: string) => (keys.has(a) || keys.has(b) ? 1 : 0)
       cam.x += (k('arrowleft', 'a') - k('arrowright', 'd')) * v
       cam.y += (k('arrowup', 'w') - k('arrowdown', 's')) * v
@@ -644,6 +680,22 @@ export async function createView(host: HTMLElement): Promise<View> {
     // The sky drifts slowly and sits a little behind the towers as you pan (parallax).
     sky.tilePosition.x = Math.round((-cam.x / cam.z) * 0.3 - now * 3) * SKY_SCALE
     if (cityFar) cityFar.tilePosition.x = Math.round((-cam.x / cam.z) * 0.08 / CITY_SCALE) * CITY_SCALE
+    if (deck) deck.tilePosition.x = Math.round((-cam.x / cam.z) * 0.2 / 2 - now * 2) * 2
+    const sw = app.screen.width
+    if (moon) moon.position.set(Math.round((sw * SPACE.moonX - cam.x) / cam.z + (cam.x / cam.z) * 0.03), -SPACE.moon * CELL)
+    if (sat) {
+      satX += dt * 22
+      if (satX > WORLD.x1 + 1500) satX = WORLD.x0 - 1500 - Math.random() * 3000
+      sat.position.set(Math.round(satX), Math.round(-SPACE.satellite * CELL + Math.sin(now * 0.3) * 6))
+    }
+    twinkleFx.clear()
+    const top = -cam.y / cam.z, bottom = top + app.screen.height / cam.z
+    if (top < -45 * CELL) for (const s of twinkles) {
+      if (s.y < top - 4 || s.y > bottom + 4) continue
+      const a = s.a * (0.45 + 0.55 * Math.abs(Math.sin(now * 1.3 + s.k)))
+      twinkleFx.rect(s.x, s.y, 1, 1).fill({ color: 0xffffff, alpha: a })
+      if (a > 0.7) twinkleFx.rect(s.x - 1, s.y, 3, 1).rect(s.x, s.y - 1, 1, 3).fill({ color: 0xdfe8ff, alpha: (a - 0.7) * 2 })
+    }
     if (cityMid) cityMid.tilePosition.x = Math.round((-cam.x / cam.z) * 0.16 / CITY_SCALE) * CITY_SCALE
     stepCars(dt)
     stepWorkers(dt)
@@ -678,6 +730,7 @@ export async function createView(host: HTMLElement): Promise<View> {
 
   el.addEventListener('contextmenu', e => e.preventDefault())
   el.addEventListener('pointerdown', e => {
+    if (flight) { flight.t0 = now - flight.dur; return } // impatient: land now
     if (e.isPrimary) pts.clear() // a new first finger: anything still tracked is stale
     el.setPointerCapture(e.pointerId)
     const [x, y] = local(e)
@@ -732,6 +785,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   let padGesture = false, lastWheel = 0
   el.addEventListener('wheel', e => {
     e.preventDefault()
+    if (flight) return
     const [x, y] = local(e)
     const dy = e.deltaY || e.deltaX
     if (e.timeStamp - lastWheel > 250) padGesture = false
@@ -772,6 +826,13 @@ export async function createView(host: HTMLElement): Promise<View> {
       if (!first) events(g)
       last = g
       first = false
+    },
+    intro() {
+      return new Promise(done => {
+        const to = groundY()
+        cam.y = app.screen.height / 2 + (INTRO_FLOOR * CELL) * cam.z
+        flight = { t0: now, dur: 4.2, from: cam.y, to, done }
+      })
     },
     placing(k) { placingKind = k; if (k) view.onHover(null, 0, 0) },
     wake() { reset(); resize() },

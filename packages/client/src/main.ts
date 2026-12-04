@@ -3,7 +3,7 @@ import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
   act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, DRONE, JAM, LOB, NET, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
-  type Action, type Game, type Kind, type Room,
+  step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
 import { isMuted, musicPhase, setMuted, sfx, street } from './sound.ts'
@@ -392,8 +392,23 @@ createView($('stage')).then(v => {
   if (match?.game && me) v.update(match.game, me)
   if (greet) welcome()
   render()
+  // Coming back to a match you're in (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
+  if (sessionStorage.getItem('seat') || new URLSearchParams(location.search).has('play')) { connect(); return }
+  v.intro().then(() => {
+    $('title').hidden = false
+    $('play').focus()
+  })
 })
-connect()
+// The logo may have failed before this script ran, so check as well as listen.
+const noLogo = () => { $('logo').hidden = true; $('logo-text').hidden = false }
+const logo = $('logo') as HTMLImageElement
+if (logo.complete && !logo.naturalWidth) noLogo(); else logo.addEventListener('error', noLogo)
+$('play').addEventListener('click', () => {
+  sfx.click()
+  $('title').classList.add('out')
+  setTimeout(() => { $('title').hidden = true }, 300)
+  connect()
+})
 void __V__
 void TEAMS
-if (location.search.includes('debug')) Object.assign(window, { __g: { get match() { return match }, get me() { return me }, get view() { return view }, get ws() { return ws }, send } })
+if (location.search.includes('debug')) Object.assign(window, { __g: { get match() { return match }, get me() { return me }, get view() { return view }, get ws() { return ws }, send, act, step } })

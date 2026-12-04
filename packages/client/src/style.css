@@ -125,3 +125,17 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3
   #hint { font-size: 12px; }
   .rival span { display: none; }
 }
+
+/* The title card, over the street once the opening shot lands. */
+#title { position: fixed; z-index: 30; left: 50%; top: 42%; transform: translate(-50%, -50%); text-align: center; color: #fff; text-shadow: 2px 2px 0 var(--ink); animation: title-in 0.5s steps(5) both; }
+#title.out { animation: title-out 0.3s steps(3) forwards; }
+#title img { width: min(720px, 80vw); image-rendering: pixelated; display: block; margin: 0 auto 6px; }
+#title h1 { margin: 0 0 6px; font-weight: 400; font-size: clamp(40px, 9vw, 88px); line-height: 0.95; text-transform: uppercase; color: #fff; -webkit-text-stroke: 2px var(--ink); text-shadow: 4px 4px 0 var(--ink); }
+#title p { margin: 0 0 14px; font-size: 20px; }
+#title small { display: block; margin-top: 10px; font-size: 14px; opacity: 0.85; }
+#play { font-size: 28px; color: #fff; background: var(--blue); border: 3px solid var(--ink); padding: 10px 42px; cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
+#play:hover, #play:focus-visible { background: var(--red); outline: none; }
+#play:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+@keyframes title-in { from { opacity: 0; transform: translate(-50%, -40%); } }
+@keyframes title-out { to { opacity: 0; transform: translate(-50%, -60%); } }
+@media (max-height: 500px) { #title { top: 45%; } #title p { margin-bottom: 8px; } #play { font-size: 22px; padding: 6px 32px; } }
