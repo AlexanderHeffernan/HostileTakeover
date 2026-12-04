@@ -2,7 +2,7 @@ import '@fontsource/pixelify-sans/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, JAM, LOB, NET, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, JAM, LOB, WASHER, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -16,9 +16,9 @@ const money = (n: number) => `$${Math.floor(n).toLocaleString()}`
 const rate = (n: number) => `$${n.toFixed(n < 10 ? 2 : 1)}/s`
 const cells = (px: number) => (px / CELL).toFixed(1)
 const touch = matchMedia('(pointer: coarse)').matches
-// The build bar is two columns, with shortcuts on two keyboard rows: building on the numbers, fighting on Q to Y.
-const COLS: Kind[][] = [['frame', 'cubicles', 'recruiting', 'coffee'], ['printroom', 'breakroom', 'mailroom', 'firewall', 'net', 'jammer']]
-const KEY = Object.fromEntries([...COLS[0].map((k, i) => [k, String(i + 1)]), ...COLS[1].map((k, i) => [k, 'qwerty'[i]])]) as Record<Kind, string>
+// The build bar is three columns, one per keyboard row: building on 1-4, attacks on Q-R, defences on A-F. Each tier 2 sits under its tier 1.
+const COLS: Kind[][] = [['frame', 'cubicles', 'recruiting', 'coffee'], ['printroom', 'copycenter', 'breakroom', 'mailroom'], ['firewall', 'serverfarm', 'washer', 'jammer']]
+const KEY = Object.fromEntries(COLS.flatMap((ks, i) => ks.map((k, j) => [k, ['1234', 'qwer', 'asdf'][i][j]]))) as Record<Kind, string>
 
 let view: View | undefined
 let match: MatchState | undefined
@@ -210,7 +210,7 @@ $('mute').addEventListener('click', () => { setMuted(!isMuted()); $('mute').clas
 $('mute').classList.toggle('off', isMuted())
 tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>Music and sound effects ${isMuted() ? 'off' : 'on'}.</p>`)
 tipOn($('help'), () => `<h3>Controls</h3>
-  <p><kbd>1</kbd>–<kbd>4</kbd> build rooms · <kbd>Q</kbd>–<kbd>Y</kbd> attack and defence</p>
+  <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd>–<kbd>R</kbd> attacks · <kbd>A</kbd>–<kbd>F</kbd> defences</p>
   <p><kbd>F</kbd> jump to your tower · <kbd>M</kbd> sound</p>
   <p>Drag or arrow keys to pan · scroll to zoom</p>
   <p><kbd>Esc</kbd> or right-click stops placing</p>
@@ -224,11 +224,13 @@ function buildHtml(k: Kind) {
   const extra =
     k === 'cubicles' ? `<p>2 desks. On floor 1 they pay ${rate(deskRate(1) * 2)}, on floor 5 ${rate(deskRate(5) * 2)} when staffed.</p>` :
     k === 'printroom' ? `<p>A sheet every ${PRINT.reload}s for ${PRINT.dmg} damage. Only fires while the rival has a room on the same floor. Stopped by a <b>Firewall</b>.</p>` :
-    k === 'breakroom' ? `<p>A snack every ${LOB.reload}s for ${LOB.dmg} damage, +${Math.round(LOB.drop * 100)}% per floor it drops. Reaches ${cells(range(1))} cells from floor 1, ${cells(range(6))} from floor 6. Caught by a <b>Safety Net</b>.</p>` :
-    k === 'mailroom' ? `<p>A drone every ${DRONE.reload}s for ${DRONE.dmg} damage, anywhere in their tower. Goes for your target if you set one. Shot down by a <b>Signal Jammer</b>.</p>` :
+    k === 'copycenter' ? `<p>A sheet at each of three floors every ${PRINT.reload}s, ${PRINT.dmg} damage each. A Firewall only covers one of them; a <b>Server Farm</b> covers all three.</p>` :
+    k === 'breakroom' ? `<p>A snack every ${LOB.reload}s for ${LOB.dmg} damage, +${Math.round(LOB.drop * 100)}% per floor it drops. Reaches ${cells(range(1))} cells from floor 1, ${cells(range(6))} from floor 6. Blocked by a <b>Window Washer</b> or a <b>Signal Jammer</b>.</p>` :
+    k === 'mailroom' ? `<p>A drone every ${DRONE.reload}s for ${DRONE.dmg} damage, anywhere in their tower. Goes for your target if you set one. Shot down by a <b>Signal Jammer</b>, or blocked by a <b>Window Washer</b> on the way in.</p>` :
     k === 'firewall' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Stops <b>Print Room</b> paper on its floor.</p>` :
-    k === 'net' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Catches <b>Break Room</b> snacks on its floor and the floors either side, then needs ${NET.reset}s to reset.</p>` :
-    k === 'jammer' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Downs a <b>Mailroom</b> drone within ${cells(JAM.radius)} cells every ${JAM.reload}s.</p>` :
+    k === 'serverfarm' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Stops <b>Print Room</b> and <b>Copy Center</b> paper on its floor and the floors above and below.</p>` :
+    k === 'washer' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Blocks a snack or drone coming at his floor or the floors either side, then needs ${WASHER.reset}s to recover.</p>` :
+    k === 'jammer' ? `<p>Goes on the outside of your facing wall, one fixture per floor. Every ${JAM.reload}s, knocks down a drone or snack anywhere near your tower, at any height.</p>` :
     k === 'recruiting' ? `<p>Each one looks after ${HR_CAP} staff and brings in a free hire every ${RECRUIT}s while you have a free desk. When HR is full, build another.</p>` :
     k === 'coffee' ? `<p>Reaches desk rooms that touch the 3×3 block around it. More coffee rooms don't stack.</p>` :
     k === 'frame' ? `<p>The cheapest way up. Rooms need more than half their width held up from below.</p>` : ''
@@ -266,8 +268,11 @@ function setupBuildBar() {
   }
 }
 function pick(k: Kind | null) {
-  const why = k && game() && canBuild({ ...game()!, sides: { ...game()!.sides, [me!]: { ...side(), cash: 1e9 } } }, me!, k, -1, -1)
-  if (k && why && !why.startsWith('Build inside')) { toast(why); sfx.error(); return }
+  // Locked cards say why instead of starting placement: attacks wait for the bell, tier 2 waits for three of tier 1.
+  const g = game(), lock = k && g ? locked(side(), k) : null
+  const why = !k || !g ? null : ATTACKS.includes(k) && !open(g) ? 'Attack rooms can be built once the market opens.'
+    : lock ? `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).` : null
+  if (why) { toast(why); sfx.error(); return }
   placing = k
   view?.placing(k)
   if (k) sfx.select()
@@ -314,7 +319,7 @@ function render() {
     const lock = locked(s, k), shut = ATTACKS.includes(k) && !open(g)
     b.classList.toggle('poor', s.cash < price(g, me, k))
     b.classList.toggle('locked', !!lock || shut)
-    b.querySelector('.cost')!.textContent = lock ? `${lock.have}/${lock.need} ${KINDS[lock.after].name.split(' ')[0]}` : shut ? 'At the bell' : money(price(g, me, k))
+    b.querySelector('.cost')!.textContent = lock ? `Locked ${lock.have}/${lock.need}` : shut ? 'At the bell' : money(price(g, me, k))
     if ((lock || shut) && placing === k) pick(null)
     b.classList.toggle('sale', bailedOut(g, me))
     b.classList.toggle('on', placing === k)

@@ -76,10 +76,10 @@ function pixel(i: HTMLImageElement, x: number, y: number) {
 }
 
 export async function createView(host: HTMLElement): Promise<View> {
-  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, deckImg, moonImg, satImg, staffImg, staffTeam, ...rest] = await Promise.all([
+  const [skyImg, farImg, midImg, paperImg, staplerImg, canImg, chipsImg, droneImg, droneTeam, fireImg, hotFireImg, bonkImg, deckImg, moonImg, satImg, staffImg, staffTeam, ...rest] = await Promise.all([
     loadImg('/sky.png'), loadImg('/city_far.png'), loadImg('/city_mid.png'),
     loadImg('/sprites/paper.png'), loadImg('/sprites/stapler.png'), loadImg('/sprites/can.png'), loadImg('/sprites/chips.png'),
-    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'), loadImg('/sky/cloud_deck.png'), loadImg('/sky/moon.png'), loadImg('/sky/satellite.png'),
+    loadImg('/sprites/drone_strip.png'), loadImg('/sprites/drone_strip_team.png'), loadImg('/walls/wall_firewall_fire.png'), loadImg('/walls/wall_serverfarm_fire.png'), loadImg('/walls/wall_washer_bonk.png'), loadImg('/sky/cloud_deck.png'), loadImg('/sky/moon.png'), loadImg('/sky/satellite.png'),
     loadImg('/sprites/staff_strip.png'), loadImg('/sprites/staff_strip_team.png'),
     ...[1, 2, 3, 4].map(n => loadImg(`/sprites/car_${n}.png`)), loadImg('/sprites/police.png'), loadImg('/sprites/police_lights.png'),
     ...KIND_LIST.flatMap(k => KINDS[k].wall ? [loadImg(`/walls/wall_${k}.png`), loadImg(`/walls/wall_${k}_team.png`)] : [loadImg(`/rooms/${k}.png`), loadImg(`/rooms/${k}_team.png`)]),
@@ -95,7 +95,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     return Array.from({ length: n }, (_, k) => new Texture({ source: t.source, frame: new Rectangle(k * w, 0, w, t.height) }))
   }
   const staffFrames = strip(staffImg), staffTeamFrames = strip(staffTeam)
-  const droneFrames = strip(droneImg, 2), droneTeamFrames = strip(droneTeam, 2), fireFrames = strip(fireImg, 4)
+  const droneFrames = strip(droneImg, 2), droneTeamFrames = strip(droneTeam, 2), fireFrames = strip(fireImg, 4), hotFireFrames = strip(hotFireImg, 4), bonkFrames = strip(bonkImg, 2)
   const shotTex = { paper: [paperImg, staplerImg], lob: [canImg, chipsImg] }
 
   const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)))
@@ -206,7 +206,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   interface Car { s: Container; x: number; v: number; pan?: number; lights?: Sprite; siren?: ReturnType<StreetAudio['siren']> }
   interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; c: number; s: number; grav: number }
   const rooms = new Map<string, RoomView>()
-  interface WallView { box: Container; fire?: Sprite; w: Wall; t: Team }
+  interface WallView { box: Container; base: Sprite; fire?: Sprite; fireFrames?: Texture[] | null; w: Wall; t: Team }
   const walls = new Map<string, WallView>()
   const workers = new Map<string, Worker>()
   const cars: Car[] = []
@@ -268,13 +268,12 @@ export async function createView(host: HTMLElement): Promise<View> {
       seen.add(key)
       let v = walls.get(key)
       if (!v) {
-        const { box, team: tm } = roomBox(w.k, team)
-        void tm
+        const { box, base } = roomBox(w.k, team)
         box.pivot.x = team === 'red' ? WALL_W : 0
-        let fire: Sprite | undefined
-        if (w.k === 'firewall' && fireFrames) fire = box.addChildAt(new Sprite(fireFrames[0]), 0) // flames behind the grate bars
+        const flames = w.k === 'firewall' ? fireFrames : w.k === 'serverfarm' ? hotFireFrames : null
+        const fire = flames ? box.addChildAt(new Sprite(flames[0]), 0) : undefined // flames behind the grate bars
         wallLayer.addChild(box)
-        v = { box, fire, w, t: team }
+        v = { box, base, fire, fireFrames: flames, w, t: team }
         walls.set(key, v)
         if (!first) { const q = wallRect(team, w.r); burst(q.x + q.w / 2, q.y + q.h / 2, 10, [0xd8d2c4, 0xffffff], 50, 0.4, 0.6) }
       }
@@ -485,10 +484,13 @@ export async function createView(host: HTMLElement): Promise<View> {
           burst(e.x, e.y, 16, [0xffe48a, 0xffffff, 0x6e6e6e, TEAM_TINT[e.team === 'blue' ? 'red' : 'blue']], 70, 0.1, 1)
         } else if (e.k === 'firewall') {
           burst(e.x, e.y, 16, [0xffb03a, 0xff6a2a, 0xffe48a, 0x4a4a4a], 60, 1.2, -0.3)
+        } else if (e.k === 'serverfarm') {
+          burst(e.x, e.y, 16, [0xbfe8ff, 0x7fc8ff, 0xffffff, 0x4a4a4a], 60, 1.2, -0.3)
         } else {
-          burst(e.x, e.y, 6, [0xe0483d, 0xf0c040, 0xffffff], 30, 0.2, 0.4)
-          const v = walls.get(`${e.team}:net:${e.r}`)
-          if (v) v.box.scale.y = 1.08 // the net sags with the catch
+          // The washer swats it away with his squeegee: suds and bits of whatever it was.
+          burst(e.x, e.y, 10, [0xffffff, 0xcfefff, 0xe0483d, 0xf0c040], 50, 0.3, 0.6)
+          const v = walls.get(`${e.team}:washer:${e.r}`)
+          if (v) v.w = { ...v.w, cd: 2 }
         }
       } else if (e.e === 'unbolt') {
         const q = wallRect(e.team, e.r)
@@ -518,8 +520,10 @@ export async function createView(host: HTMLElement): Promise<View> {
       }
     }
     for (const v of walls.values()) {
-      if (v.fire && fireFrames) v.fire.texture = fireFrames[Math.floor(now * 10 + v.w.r) % fireFrames.length]
-      if (v.w.k === 'net') { v.box.scale.y += (1 - v.box.scale.y) * Math.min(1, dt * 4); v.box.alpha = v.w.cd > 0 ? 0.55 : 1 }
+      if (v.fire && v.fireFrames) v.fire.texture = v.fireFrames[Math.floor(now * 10 + v.w.r) % v.fireFrames.length]
+      // A washer who just blocked something flinches, then dozes back into place while he recovers.
+      if (v.w.k === 'washer' && bonkFrames) v.base.texture = bonkFrames[v.w.cd > 1.5 ? 1 : 0]
+      if (v.w.k === 'washer') v.box.alpha = v.w.cd > 0 ? 0.6 : 1
     }
     // Rooms pop in when built and flash when hit.
     marks.clear()

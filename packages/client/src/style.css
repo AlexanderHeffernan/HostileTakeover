@@ -123,7 +123,6 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3
   .res small { font-size: 12px; }
   #build { gap: 4px; padding: 4px; }
   #build .col { gap: 4px; }
-  #build .col:last-child { display: grid; grid-template-columns: repeat(2, auto); }
   .card { width: 64px; height: 58px; padding: 4px 2px 3px; }
   .card img { height: 22px; max-width: 58px; }
   .card .name { font-size: 10px; }
