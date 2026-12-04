@@ -25,7 +25,9 @@ export const KINDS: Record<Kind, KindInfo> = {
   jammer: { name: 'Signal Jammer', w: 1, cost: 60, hp: 0, desks: 0, wall: true, blurb: 'Knocks rival drones out of the sky when they fly close.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'breakroom', 'mailroom']
-export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'coffee', 'recruiting', ...ATTACKS, 'firewall', 'net', 'jammer']
+export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...ATTACKS, 'firewall', 'net', 'jammer']
+/** Next-tier rooms: build this many of the tier below and the next one is yours for the rest of the match. */
+export const UNLOCK: Partial<Record<Kind, { after: Kind; n: number }>> = { mailroom: { after: 'breakroom', n: 3 } }
 
 export const START_CASH = 250
 export const DESK_RATE = 2 // cash per second for a staffed desk on the ground floor
@@ -33,7 +35,7 @@ export const FLOOR_BONUS = 0.1 // each floor up pays this much more, as a share 
 export const COFFEE = 0.5 // extra pay for desks in a room touching a coffee room's 3x3 block; several coffee rooms don't stack
 export const RECRUIT = 10 // seconds per new hire for one recruiting room; n rooms bring someone in every RECRUIT / n
 export const HR_CAP = 6 // staff each recruiting room looks after; past that, recruiting stops until you build another
-export const OPEN_AT = 90 // seconds of calm before the opening bell: until then nothing fires
+export const OPEN_AT = 90 // seconds of calm before the opening bell: until then attack rooms can't be built
 export const INSURANCE = 0.5 // share of what a room cost that comes back when it is destroyed
 export const BAILOUT = { floors: 3, off: 0.2 } // rooms cost this much less while your tower is this many floors shorter
 /** Each room of a kind costs this many times the last one you built. Staff are free, so compounding prices are the brake. */
@@ -51,7 +53,7 @@ export interface Room { id: number; k: Kind; c: number; r: number; hp: number; c
 /** A fixture on the outside of floor r's facing wall. cd: seconds until a net is ready or a jammer can fire again. */
 export interface Wall { id: number; k: Kind; r: number; cd: number }
 // hire: seconds until recruiting brings in the next person; target: the rival room your attacks are focused on
-export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; walls: Wall[]; target: number | null }
+export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; walls: Wall[]; target: number | null; unlocked: Kind[] }
 // lob: falls under gravity; paper: flies straight; drone: steers to its target room (tgt) and dives onto it.
 export type ShotKind = 'lob' | 'paper' | 'drone'
 export interface Shot { id: number; team: Team; kind: ShotKind; x: number; y: number; vx: number; vy: number; row: number; tgt?: number }
@@ -65,13 +67,14 @@ export type Ev =
   | { e: 'unbolt'; team: Team; k: Kind; r: number } // a wall fixture fell with the room behind it
   | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; lost: number; payout: number }
   | { e: 'open' }
+  | { e: 'unlock'; team: Team; k: Kind }
 export interface Game { t: number; seed: number; next: number; sides: Record<Team, Side>; shots: Shot[]; winner: Team | null; ev: Ev[] }
 
 export const other = (t: Team): Team => (t === 'blue' ? 'red' : 'blue')
 
 export function newGame(seed = 1): Game {
   const g: Game = { t: 0, seed, next: 1, sides: {} as Record<Team, Side>, shots: [], winner: null, ev: [] }
-  for (const t of TEAMS) g.sides[t] = { cash: START_CASH, staff: 1, hire: 0, target: null, walls: [], rooms: [{ id: g.next++, k: 'lobby', c: 0, r: 0, hp: KINDS.lobby.hp, cd: 0, paid: 0 }] }
+  for (const t of TEAMS) g.sides[t] = { cash: START_CASH, staff: 1, hire: 0, target: null, walls: [], unlocked: [], rooms: [{ id: g.next++, k: 'lobby', c: 0, r: 0, hp: KINDS.lobby.hp, cd: 0, paid: 0 }] }
   return g
 }
 
@@ -141,6 +144,12 @@ export function price(g: Game, team: Team, k: Kind) {
 /** How many staff your recruiting rooms can look after: the receptionist, plus HR_CAP per room. */
 export const hrRoom = (s: Side) => 1 + HR_CAP * recruiters(s)
 export const open = (g: Game) => g.t >= OPEN_AT
+/** How many of the tier below this side has built toward unlocking k (counting rooms since lost), or null when k is open. */
+export function locked(s: Side, k: Kind): { have: number; need: number; after: Kind } | null {
+  const u = UNLOCK[k]
+  if (!u || s.unlocked.includes(k)) return null
+  return { have: s.rooms.filter(o => o.k === u.after).length, need: u.n, after: u.after }
+}
 export const range = (r: number) => LOB.range + LOB.perRow * r
 
 /** Why recruiting isn't bringing anyone in right now, or null when someone is on the way. */
@@ -156,6 +165,9 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
   const s = g.sides[team], info = KINDS[k]
   if (g.winner) return 'The match is over.'
   if (!BUILDABLE.includes(k)) return 'You cannot build that.'
+  if (ATTACKS.includes(k) && !open(g)) return 'Attack rooms can be built once the market opens.'
+  const lock = locked(s, k)
+  if (lock) return `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).`
   if (info.wall) {
     if (!Number.isInteger(r) || r < 0 || !at(s, face(team), r)) return 'Bolt it to the facing wall of one of your floors.'
     if (s.walls.some(w => w.r === r)) return 'That floor already has a fixture.'
@@ -191,6 +203,11 @@ export function act(g: Game, team: Team, a: Action): string | null {
   }
   const rm: Room = { id: g.next++, k: a.what, c: a.c, r: a.r, hp: KINDS[a.what].hp, cd: 1, paid }
   s.rooms.push(rm)
+  // Unlocks stick: losing the rooms later doesn't take the next tier away.
+  for (const k of Object.keys(UNLOCK) as Kind[]) {
+    const lock = locked(s, k)
+    if (lock && lock.have >= lock.need) { s.unlocked.push(k); g.ev.push({ e: 'unlock', team, k }) }
+  }
   g.ev.push({ e: 'build', team, room: rm.id })
   return null
 }

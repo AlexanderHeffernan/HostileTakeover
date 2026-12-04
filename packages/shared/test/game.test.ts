@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, at, BAILOUT, caffeinated, canBuild, COFFEE, deskRate, GROWTH, HR_CAP, income, INSURANCE, KINDS, notRecruiting, OPEN_AT, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
 
-const rich = () => { const g = newGame(7); g.sides.blue.cash = g.sides.red.cash = 1e6; return g }
+// A match past the opening bell with cash to burn and every tier unlocked.
+const rich = () => { const g = newGame(7); g.t = OPEN_AT; for (const t of ['blue', 'red'] as const) { g.sides[t].cash = 1e6; g.sides[t].unlocked = ['mailroom'] } return g }
 const build = (g: Game, what: Kind, c: number, r: number, team: 'blue' | 'red' = 'blue') => assert.equal(act(g, team, { k: 'build', what, c, r }), null)
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 20; i++) step(g) }
 
@@ -154,15 +155,25 @@ test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and s
   assert.equal(caffeinated(s2, s2.rooms[0]), false) // the lobby is out of reach
 })
 
-test('mailrooms hold fire until the opening bell, which rings once', () => {
-  const g = rich()
-  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
-  build(g, 'mailroom', 2, 2)
-  run(g, OPEN_AT - 1)
-  assert.equal(g.ev.filter(e => e.e === 'fire').length, 0)
-  run(g, 6)
+test('attack rooms can only be built once the opening bell rings, which rings once', () => {
+  const g = newGame(7); g.sides.blue.cash = 1e6
+  build(g, 'frame', 2, 1)
+  assert.match(canBuild(g, 'blue', 'breakroom', 1, 1)!, /market opens/)
+  assert.equal(canBuild(g, 'blue', 'firewall', 2, 1), null, 'defences are fine before the bell')
+  run(g, OPEN_AT + 1)
   assert.equal(g.ev.filter(e => e.e === 'open').length, 1)
-  assert.ok(g.ev.some(e => e.e === 'fire'))
+  assert.equal(canBuild(g, 'blue', 'breakroom', 1, 1), null)
+})
+
+test('the mailroom unlocks after three break rooms, and stays unlocked when they fall', () => {
+  const g = newGame(7), s = g.sides.blue; s.cash = 1e6; g.t = OPEN_AT
+  for (const c of [0, 1]) build(g, 'breakroom', c, 1)
+  assert.match(canBuild(g, 'blue', 'mailroom', 2, 1)!, /2\/3/)
+  build(g, 'breakroom', 2, 1)
+  assert.ok(g.ev.some(e => e.e === 'unlock' && e.k === 'mailroom'))
+  s.rooms = s.rooms.filter(o => o.k !== 'breakroom')
+  assert.equal(canBuild(g, 'blue', 'mailroom', 0, 1), null)
+  assert.equal(canBuild(g, 'blue', 'breakroom', 0, 1), null, 'the lower tier stays buildable')
 })
 
 test('each recruiting room looks after a fixed number of staff, so growing needs more of them', () => {
