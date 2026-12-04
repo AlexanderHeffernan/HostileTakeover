@@ -121,9 +121,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     return t
   }
   const cityFar = skyline(farImg), cityMid = skyline(midImg)
-  // Keep the city recessive so the players' towers always read first.
-  if (cityFar) cityFar.alpha = 0.45
-  if (cityMid) cityMid.alpha = 0.6
+  // The city art carries its own haze, so the players' towers read first without fading it here.
   world.addChild(new Graphics()).rect(LEFT, 0, WIDE, ROAD.depth).fill(ROAD.asphalt).rect(LEFT, ROAD.depth, WIDE, 1).fill(ROAD.edge)
     .rect(LEFT, ROAD.depth + 1, WIDE, 4000).fill(ROAD.ground)
   const farTraffic = world.addChild(new Container()) // behind the towers
@@ -157,10 +155,20 @@ export async function createView(host: HTMLElement): Promise<View> {
     // Stars fade in from about floor 45 and are thick by the time the sky is black. Seeded, so both players see the same sky.
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    const tints = [0xffffff, 0xffffff, 0xffffff, 0xcfe0ff, 0xffe9c4]
-    for (let i = 0; i < 2600; i++) {
-      const f = 45 + Math.pow(rnd(), 0.75) * 300, x = Math.round(LEFT + rnd() * WIDE), y = Math.round(-f * CELL + rnd() * CELL)
-      stars.rect(x, y, 1, 1).fill({ color: tints[i % tints.length], alpha: Math.min(1, (f - 45) / 45) * (0.3 + rnd() * 0.7) })
+    // A tile of stars repeated across the whole of space; a fainter copy covers the twilight below it.
+    const tile = document.createElement('canvas')
+    tile.width = tile.height = 256
+    const tg = tile.getContext('2d')!
+    const tints = ['255,255,255', '255,255,255', '255,255,255', '207,224,255', '255,233,196']
+    for (let i = 0; i < 90; i++) {
+      tg.fillStyle = `rgba(${tints[i % tints.length]},${(0.25 + rnd() * 0.75).toFixed(2)})`
+      tg.fillRect(Math.floor(rnd() * 256), Math.floor(rnd() * 256), 1, 1)
+    }
+    const starTex = texOf(tile)
+    for (const [from, to, alpha] of [[45, 62, 0.35], [62, 78, 0.7], [78, 600, 1]]) {
+      const t = stars.parent!.addChildAt(new TilingSprite({ texture: starTex, width: WIDE, height: (to - from) * CELL }), stars.parent!.getChildIndex(stars))
+      t.position.set(LEFT, -to * CELL)
+      t.alpha = alpha
     }
     // A faint band of the galaxy across the black, made of dim dust.
     for (let i = 0; i < 5000; i++) {
@@ -168,7 +176,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       stars.rect(Math.round(LEFT + u), Math.round(y), 1, 1).fill({ color: rnd() < 0.5 ? 0x8f86c9 : 0xb8b0e8, alpha: 0.12 + rnd() * 0.18 })
     }
     // Brighter stars that twinkle, as little crosses.
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 4000; i++) {
       const f = 60 + Math.pow(rnd(), 0.8) * 260
       twinkles.push({ x: Math.round(LEFT + rnd() * WIDE), y: Math.round(-f * CELL), k: rnd() * 10, a: Math.min(1, (f - 60) / 30) })
     }
@@ -183,7 +191,13 @@ export async function createView(host: HTMLElement): Promise<View> {
   if (sat) { sat.anchor.set(0.5); sat.y = -SPACE.satellite * CELL; satX = WORLD.x0 - 2000 }
   // The tops of a sea of cloud, which a tall enough tower punches up through.
   const deck = deckImg ? world.addChildAt(new TilingSprite({ texture: texOf(deckImg), width: WIDE, height: deckImg.height }), world.getChildIndex(stars) + 1) : null
-  if (deck) { deck.tileScale.set(2); deck.height = deckImg!.height * 2; deck.position.set(LEFT, -(CLOUD_DECK + 1) * CELL - deck.height + 40); deck.alpha = 0.95 }
+  if (deck) {
+    deck.tileScale.set(2); deck.height = deckImg!.height * 2; deck.position.set(LEFT, -(CLOUD_DECK + 1) * CELL - deck.height + 40)
+    // Below the tops the cloud thins out into the sky over a couple of floors, in 8 px steps like the sky itself.
+    const haze = world.addChildAt(new Graphics(), world.getChildIndex(deck))
+    const base = pixel(deckImg!, 0, deckImg!.height - 1), y0 = deck.y + deck.height
+    for (let i = 0, n = 20; i < n; i++) haze.rect(LEFT, y0 + i * 8, WIDE, 8).fill({ color: base, alpha: 1 - (i + 1) / (n + 1) })
+  }
 
   // ---------- state mirrored from the server ----------
   interface RoomView { box: Container; base: Sprite; team: Sprite; rm: Room; t: Team; flash: number; pop: number }
