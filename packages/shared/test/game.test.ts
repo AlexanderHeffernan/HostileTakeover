@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, at, caffeinated, canBuild, COFFEE, deskRate, GROWTH, income, KINDS, notRecruiting, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
+import { act, at, BAILOUT, caffeinated, canBuild, COFFEE, deskRate, GROWTH, HR_CAP, income, INSURANCE, KINDS, notRecruiting, OPEN_AT, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
 
 const rich = () => { const g = newGame(7); g.sides.blue.cash = g.sides.red.cash = 1e6; return g }
 const build = (g: Game, what: Kind, c: number, r: number, team: 'blue' | 'red' = 'blue') => assert.equal(act(g, team, { k: 'build', what, c, r }), null)
@@ -55,12 +55,12 @@ test('staff earn only at desks, higher floors pay more, and recruiting brings st
 test('every room of a kind costs more than the last, so staff are free but space is not', () => {
   const g = newGame(1), s = g.sides.blue
   s.cash = 1e6
-  const first = price(s, 'cubicles')
+  const first = price(g, 'blue', 'cubicles')
   build(g, 'frame', 0, 1); build(g, 'frame', 1, 1)
   build(g, 'cubicles', 0, 2)
   assert.equal(s.cash, 1e6 - 2 * KINDS.frame.cost - first)
-  assert.equal(price(s, 'cubicles'), Math.round(KINDS.cubicles.cost * GROWTH.cubicles))
-  assert.equal(price(s, 'frame'), KINDS.frame.cost)
+  assert.equal(price(g, 'blue', 'cubicles'), Math.round(KINDS.cubicles.cost * GROWTH.cubicles))
+  assert.equal(price(g, 'blue', 'frame'), KINDS.frame.cost)
 })
 
 test('a destroyed room brings down what it held up, and its staff with it', () => {
@@ -98,6 +98,7 @@ test('a mailroom fires at the rival tower, and security nearby shoots the parcel
   const g = rich()
   for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
   build(g, 'mailroom', 2, 2)
+  g.t = OPEN_AT
   run(g, 8)
   const hits = g.ev.filter(e => e.e === 'hit').length
   assert.ok(hits > 0, 'parcels reach red from floor 2')
@@ -134,4 +135,64 @@ test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and s
   build(g2, 'coffee', 2, 3) // a second one, diagonally above, does not stack
   assert.equal(income(s2), deskRate(2) * (1 + COFFEE)) // boosted once, not twice; the one staff member moves up from the lobby to a boosted desk
   assert.equal(caffeinated(s2, s2.rooms[0]), false) // the lobby is out of reach
+})
+
+test('mailrooms hold fire until the opening bell, which rings once', () => {
+  const g = rich()
+  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
+  build(g, 'mailroom', 2, 2)
+  run(g, OPEN_AT - 1)
+  assert.equal(g.ev.filter(e => e.e === 'fire').length, 0)
+  run(g, 6)
+  assert.equal(g.ev.filter(e => e.e === 'open').length, 1)
+  assert.ok(g.ev.some(e => e.e === 'fire'))
+})
+
+test('each recruiting room looks after a fixed number of staff, so growing needs more of them', () => {
+  const g = rich(), s = g.sides.blue
+  for (let r = 1; r <= 8; r++) build(g, 'cubicles', 0, r) // 16 desks
+  build(g, 'recruiting', 2, 1)
+  run(g, 200)
+  assert.equal(s.staff, 1 + HR_CAP)
+  assert.match(notRecruiting(s)!, /HR is full/)
+  build(g, 'frame', 2, 2); build(g, 'recruiting', 2, 3)
+  run(g, 200)
+  assert.equal(s.staff, 1 + 2 * HR_CAP)
+})
+
+test('a destroyed room pays out insurance on what it cost', () => {
+  const g = rich(), s = g.sides.blue
+  build(g, 'frame', 0, 1)
+  const rm = at(s, 0, 1)!, cash = s.cash
+  rm.hp = 1
+  const r = rect('blue', rm)
+  g.shots.push({ id: 999, team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 1 })
+  step(g)
+  assert.equal(at(s, 0, 1), undefined)
+  assert.ok(Math.abs(s.cash - income(s) / 20 - (cash + Math.floor(KINDS.frame.cost * INSURANCE))) < 1e-9)
+})
+
+test('rooms are cheaper while your tower is well behind', () => {
+  const g = rich()
+  const full = price(g, 'red', 'cubicles')
+  for (let r = 1; r < BAILOUT.floors; r++) build(g, 'frame', 0, r)
+  assert.equal(price(g, 'red', 'cubicles'), full)
+  build(g, 'frame', 0, BAILOUT.floors)
+  assert.equal(price(g, 'red', 'cubicles'), Math.round(full * (1 - BAILOUT.off)))
+  assert.equal(price(g, 'blue', 'cubicles'), full, 'the leader pays full price')
+})
+
+test('a targeted rival room takes the fire of every mailroom that can reach it', () => {
+  const g = rich()
+  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
+  build(g, 'mailroom', 2, 2); build(g, 'mailroom', 1, 2)
+  for (const c of [0, 1, 2]) build(g, 'frame', c, 1, 'red')
+  const front = at(g.sides.red, 0, 1)! // the frame facing blue, open to the sky
+  front.hp = 1e9
+  assert.equal(act(g, 'blue', { k: 'target', room: front.id }), null)
+  g.t = OPEN_AT
+  run(g, 20)
+  const hits = g.ev.filter(e => e.e === 'hit')
+  assert.ok(hits.length >= 6)
+  assert.ok(hits.filter(e => e.e === 'hit' && e.room === front.id).length >= hits.length * 0.7, 'most hits land on the target')
 })

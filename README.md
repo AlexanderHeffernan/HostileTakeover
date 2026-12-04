@@ -12,8 +12,9 @@ The current release is an early, playable multiplayer build. Open the link, wait
 
 - Real-time two-player matches on an authoritative server
 - A 3-cell-wide building grid that stacks with no height limit. Rooms are 1–3 cells wide and need more than half their width supported
-- Cash and staff economy: staff earn at desks, higher floors pay more, coffee rooms boost the desks around them, recruiting rooms bring in new staff
+- Cash and staff economy: staff earn at desks, higher floors pay more, coffee rooms boost the desks around them, recruiting rooms bring in new staff (each looks after 6)
 - Parcel-firing mailrooms, security that shoots parcels down, and towers that collapse when their supports are destroyed
+- A 90-second calm before the opening bell, click-to-target rival rooms, insurance payouts on lost rooms, and a bailout discount when you fall 3+ floors behind
 - One art asset per room with a team-colour mask, tinted Blue or Red
 - Little staff who work at their desks and wander to the water cooler and coffee machine
 - A city street with traffic and the odd police car, flat side-on skyline layers, and a sky that darkens as towers climb

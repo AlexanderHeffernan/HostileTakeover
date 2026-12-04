@@ -26,6 +26,10 @@ export const DESK_RATE = 2 // cash per second for a staffed desk on the ground f
 export const FLOOR_BONUS = 0.1 // each floor up pays this much more, as a share of the ground rate
 export const COFFEE = 0.5 // extra pay for desks in a room touching a coffee room's 3x3 block; several coffee rooms don't stack
 export const RECRUIT = 10 // seconds per new hire for one recruiting room; n rooms bring someone in every RECRUIT / n
+export const HR_CAP = 6 // staff each recruiting room looks after; past that, recruiting stops until you build another
+export const OPEN_AT = 90 // seconds of calm before the opening bell: until then mailrooms and security hold fire
+export const INSURANCE = 0.5 // share of what a room cost that comes back when it is destroyed
+export const BAILOUT = { floors: 3, off: 0.2 } // rooms cost this much less while your tower is this many floors shorter
 /** Each room of a kind costs this many times the last one you built. Staff are free, so compounding prices are the brake. */
 export const GROWTH: Record<Kind, number> = { lobby: 1, frame: 1, cubicles: 1.3, coffee: 1.4, recruiting: 1.5, mailroom: 1.15, security: 1.15 }
 export const MAIL = { reload: 3, dmg: 30, range: 330, perRow: 45, drop: 0.12 }
@@ -33,8 +37,9 @@ export const SECURITY = { reload: 1.4, radius: 170 }
 /** Where shots leave a weapon room, in px inside its unflipped 64x64 art (it faces right). */
 export const MUZZLE: Partial<Record<Kind, [number, number]>> = { mailroom: [61, 28], security: [63, 22] }
 
-export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number } // c: column within the tower, r: floor (0 = lobby)
-export interface Side { cash: number; staff: number; hire: number; rooms: Room[] } // hire: seconds until recruiting brings in the next person
+export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
+// hire: seconds until recruiting brings in the next person; target: the rival room your mailrooms are focused on
+export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; target: number | null }
 export interface Shot { id: number; team: Team; x: number; y: number; vx: number; vy: number; row: number }
 export type Ev =
   | { e: 'build'; team: Team; room: number }
@@ -43,14 +48,15 @@ export type Ev =
   | { e: 'hit'; team: Team; room: number; x: number; y: number } // team: whose room was hit
   | { e: 'miss'; x: number; y: number }
   | { e: 'block'; team: Team; room: number; x: number; y: number } // team: whose security fired
-  | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; lost: number }
+  | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; lost: number; payout: number }
+  | { e: 'open' }
 export interface Game { t: number; seed: number; next: number; sides: Record<Team, Side>; shots: Shot[]; winner: Team | null; ev: Ev[] }
 
 export const other = (t: Team): Team => (t === 'blue' ? 'red' : 'blue')
 
 export function newGame(seed = 1): Game {
   const g: Game = { t: 0, seed, next: 1, sides: {} as Record<Team, Side>, shots: [], winner: null, ev: [] }
-  for (const t of TEAMS) g.sides[t] = { cash: START_CASH, staff: 1, hire: 0, rooms: [{ id: g.next++, k: 'lobby', c: 0, r: 0, hp: KINDS.lobby.hp, cd: 0 }] }
+  for (const t of TEAMS) g.sides[t] = { cash: START_CASH, staff: 1, hire: 0, target: null, rooms: [{ id: g.next++, k: 'lobby', c: 0, r: 0, hp: KINDS.lobby.hp, cd: 0, paid: 0 }] }
   return g
 }
 
@@ -104,13 +110,23 @@ export function income(s: Side) {
   return sum
 }
 export const recruiters = (s: Side) => s.rooms.filter(rm => rm.k === 'recruiting').length
-/** What the next room of this kind costs this side: the base price, compounded for each one already standing. */
-export const price = (s: Side, k: Kind) => Math.round(KINDS[k].cost * GROWTH[k] ** s.rooms.filter(o => o.k === k).length)
+export const height = (s: Side) => Math.max(...s.rooms.map(o => o.r)) + 1
+/** Whether this side gets the bailout discount: its tower is well behind the rival's. */
+export const bailedOut = (g: Game, team: Team) => height(g.sides[other(team)]) - height(g.sides[team]) >= BAILOUT.floors
+/** What the next room of this kind costs this side: the base price, compounded for each one already standing, less any bailout. */
+export function price(g: Game, team: Team, k: Kind) {
+  const s = g.sides[team]
+  return Math.round(KINDS[k].cost * GROWTH[k] ** s.rooms.filter(o => o.k === k).length * (bailedOut(g, team) ? 1 - BAILOUT.off : 1))
+}
+/** How many staff your recruiting rooms can look after: the receptionist, plus HR_CAP per room. */
+export const hrRoom = (s: Side) => 1 + HR_CAP * recruiters(s)
+export const open = (g: Game) => g.t >= OPEN_AT
 export const range = (r: number) => MAIL.range + MAIL.perRow * r
 
 /** Why recruiting isn't bringing anyone in right now, or null when someone is on the way. */
 export function notRecruiting(s: Side): string | null {
   if (!recruiters(s)) return 'Build a Recruiting room to bring in staff.'
+  if (s.staff >= hrRoom(s)) return `HR is full: ${recruiters(s) > 1 ? 'these rooms look' : 'one room looks'} after ${hrRoom(s) - 1} staff. Build another Recruiting room.`
   if (s.staff >= desks(s)) return 'No free desks. Build Cubicles.'
   return null
 }
@@ -123,31 +139,41 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
   if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c + info.w > TOWER_W || r < 1) return 'Build inside your tower.'
   for (let i = 0; i < info.w; i++) if (at(s, c + i, r)) return 'Something is already there.'
   if (!stands(s, c, r, info.w)) return info.w === 3 ? 'Needs support under at least 2 cells.' : 'Needs support under every cell.'
-  if (s.cash < price(s, k)) return 'Not enough cash.'
+  if (s.cash < price(g, team, k)) return 'Not enough cash.'
   return null
 }
 
 // ---------- orders ----------
-export type Action = { k: 'build'; what: Kind; c: number; r: number }
+export type Action = { k: 'build'; what: Kind; c: number; r: number } | { k: 'target'; room: number | null }
 
 export function act(g: Game, team: Team, a: Action): string | null {
   const s = g.sides[team]
+  if (a.k === 'target') {
+    if (a.room !== null && !g.sides[other(team)].rooms.some(o => o.id === a.room)) return 'That room is already gone.'
+    s.target = a.room
+    return null
+  }
   const no = canBuild(g, team, a.what, a.c, a.r)
   if (no) return no
-  s.cash -= price(s, a.what)
-  const rm: Room = { id: g.next++, k: a.what, c: a.c, r: a.r, hp: KINDS[a.what].hp, cd: 1 }
+  const paid = price(g, team, a.what)
+  s.cash -= paid
+  const rm: Room = { id: g.next++, k: a.what, c: a.c, r: a.r, hp: KINDS[a.what].hp, cd: 1, paid }
   s.rooms.push(rm)
   g.ev.push({ e: 'build', team, room: rm.id })
   return null
 }
 
-// Losing a room loses the staff working in it, and anything it was holding up falls too.
+// Losing a room loses the staff working in it, and anything it was holding up falls too. Insurance pays back part of its cost.
 function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
   const s = g.sides[team]
   const lost = working(s).get(rm.id) ?? 0
+  const payout = Math.floor(rm.paid * INSURANCE)
   s.staff -= lost
+  s.cash += payout
   s.rooms.splice(s.rooms.indexOf(rm), 1)
-  g.ev.push({ e: 'destroy', team, room: rm.id, k: rm.k, c: rm.c, r: rm.r, fell, lost })
+  const foe = g.sides[other(team)]
+  if (foe.target === rm.id) foe.target = null
+  g.ev.push({ e: 'destroy', team, room: rm.id, k: rm.k, c: rm.c, r: rm.r, fell, lost, payout })
   if (rm.k === 'lobby') { g.winner = other(team); return }
   for (let again = true; again;) {
     again = false
@@ -160,21 +186,23 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
 // ---------- the clock ----------
 export function step(g: Game, dt = TICK) {
   if (g.winner) return
+  const wasOpen = open(g)
   g.t += dt
+  if (!wasOpen && open(g)) g.ev.push({ e: 'open' })
   for (const team of TEAMS) {
     const s = g.sides[team], foe = g.sides[other(team)]
     s.cash += income(s) * dt
     // Recruiting brings people in on a clock. With every desk full the clock waits at zero, so the next desk fills at once.
     if (recruiters(s)) {
       s.hire = Math.max(0, s.hire - dt)
-      if (s.hire === 0 && s.staff < desks(s)) {
+      if (s.hire === 0 && !notRecruiting(s)) {
         s.staff++
         s.hire = RECRUIT / recruiters(s)
         g.ev.push({ e: 'hire', team })
       }
     }
     for (const rm of s.rooms) {
-      if (rm.k !== 'mailroom' && rm.k !== 'security') continue
+      if ((rm.k !== 'mailroom' && rm.k !== 'security') || !open(g)) continue
       rm.cd -= dt
       if (rm.cd > 0) continue
       const [mx, my] = muzzle(team, rm)
@@ -183,7 +211,9 @@ export function step(g: Game, dt = TICK) {
         const reach = range(rm.r)
         const inReach = foe.rooms.filter(o => { const q = rect(other(team), o); return Math.abs(q.x + q.w / 2 - mx) <= reach })
         if (!inReach.length) { rm.cd = 0.5; continue }
-        const tgt = rect(other(team), inReach[Math.floor(rand(g) * inReach.length)])
+        // A room you have targeted gets every mailroom that can reach it; otherwise pick at random.
+        const focus = inReach.find(o => o.id === s.target)
+        const tgt = rect(other(team), focus ?? inReach[Math.floor(rand(g) * inReach.length)])
         const tx = tgt.x + tgt.w / 2 + (rand(g) - 0.5) * 24, ty = tgt.y + tgt.h / 2 + (rand(g) - 0.5) * 16
         const T = 0.9 + Math.abs(tx - mx) / 500
         const shot: Shot = { id: g.next++, team, x: mx, y: my, vx: (tx - mx) / T, vy: (ty - my - 0.5 * GRAVITY * T * T) / T, row: rm.r }

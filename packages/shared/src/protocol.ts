@@ -43,6 +43,7 @@ export function parseClient(raw: string): ClientMsg | null {
     const a = o.a as Record<string, unknown>
     if (a.k === 'build' && BUILDABLE.includes(a.what as Kind) && Number.isInteger(a.c) && Number.isInteger(a.r))
       return { t: 'act', a: { k: 'build', what: a.what as Kind, c: a.c as number, r: a.r as number } }
+    if (a.k === 'target' && (a.room === null || Number.isInteger(a.room))) return { t: 'act', a: { k: 'target', room: a.room as number | null } }
   }
   return null
 }
