@@ -52,7 +52,11 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3
 
 /* Bottom left: everything you can build, like a command card. */
 /* Down your own side of the screen: Blue's on the left, Red's on the right, like a command card. */
-#build { position: fixed; z-index: 10; top: 50%; transform: translateY(-50%); left: calc(10px + var(--safe-l)); display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+#build { position: fixed; z-index: 10; top: 50%; transform: translateY(-50%); left: calc(10px + var(--safe-l)); display: flex; align-items: flex-start; gap: 6px; padding: 6px; }
+#build .col { display: flex; flex-direction: column; gap: 6px; }
+#build.red { flex-direction: row-reverse; } /* building column at the screen edge on both sides */
+.card.locked img { filter: grayscale(1) brightness(.7); opacity: .5; }
+.card.locked .cost { color: var(--dim); font-size: 11px; }
 #build.red { left: auto; right: calc(10px + var(--safe-r)); }
 .card { position: relative; width: 92px; height: 84px; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: end; gap: 1px;
   padding: 6px 4px 4px; border: 2px solid #c9c3b4; background: #fff; cursor: pointer; }
@@ -117,7 +121,9 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); border: 1px solid #c9c3
   .res img { height: 22px; }
   .res b { font-size: 20px; }
   .res small { font-size: 12px; }
-  #build { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; padding: 4px; }
+  #build { gap: 4px; padding: 4px; }
+  #build .col { gap: 4px; }
+  #build .col:last-child { display: grid; grid-template-columns: repeat(2, auto); }
   .card { width: 64px; height: 58px; padding: 4px 2px 3px; }
   .card img { height: 22px; max-width: 58px; }
   .card .name { font-size: 10px; }

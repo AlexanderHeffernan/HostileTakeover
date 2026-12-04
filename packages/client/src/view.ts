@@ -821,9 +821,9 @@ export async function createView(host: HTMLElement): Promise<View> {
     wheel.timer = window.setTimeout(() => { const w = wheel!; wheel = undefined; animateZoom(snapTarget(cam.z, cam.z - w.z0), w.fx, w.fy) }, 140)
   }, { passive: false })
 
-  // Arrow keys and WASD pan.
+  // Arrow keys pan (letters are build shortcuts).
   const keys = new Set<string>()
-  window.addEventListener('keydown', e => { if (/^(arrow|[wasd]$)/.test(e.key.toLowerCase())) keys.add(e.key.toLowerCase()) })
+  window.addEventListener('keydown', e => { if (/^arrow/.test(e.key.toLowerCase())) keys.add(e.key.toLowerCase()) })
   window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()))
 
   const artCache = new Map<string, HTMLCanvasElement>()

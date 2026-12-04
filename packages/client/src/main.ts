@@ -2,7 +2,7 @@ import '@fontsource/pixelify-sans/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, DRONE, JAM, LOB, NET, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, JAM, LOB, NET, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -16,6 +16,9 @@ const money = (n: number) => `$${Math.floor(n).toLocaleString()}`
 const rate = (n: number) => `$${n.toFixed(n < 10 ? 2 : 1)}/s`
 const cells = (px: number) => (px / CELL).toFixed(1)
 const touch = matchMedia('(pointer: coarse)').matches
+// The build bar is two columns, with shortcuts on two keyboard rows: building on the numbers, fighting on Q to Y.
+const COLS: Kind[][] = [['frame', 'cubicles', 'recruiting', 'coffee'], ['printroom', 'breakroom', 'mailroom', 'firewall', 'net', 'jammer']]
+const KEY = Object.fromEntries([...COLS[0].map((k, i) => [k, String(i + 1)]), ...COLS[1].map((k, i) => [k, 'qwerty'[i]])]) as Record<Kind, string>
 
 let view: View | undefined
 let match: MatchState | undefined
@@ -89,14 +92,14 @@ document.addEventListener('visibilitychange', () => {
 })
 
 // The music builds with the match: calm while both sides just build, fun once the market opens with an attack room built (or after
-// 2 minutes), and intense once a lobby is hurt, a side is down to a few rooms, or after 6 minutes. It never calms back down.
+// 2 minutes), and intense once the fight is properly on: the first room shot down, a lobby hit, or 4 minutes in. It never calms back down.
 let peak = 1
 function intensity(g: Game) {
   if (g.t < 1) peak = 1
   const lobbies = TEAMS.map(t => g.sides[t].rooms.find(r => r.k === 'lobby'))
-  const hurt = lobbies.some(l => l && l.hp < KINDS.lobby.hp * 0.7)
+  const hurt = lobbies.some(l => l && l.hp < KINDS.lobby.hp) || g.ev.some(e => e.e === 'destroy' && !e.fell)
   const fired = open(g) && TEAMS.some(t => g.sides[t].rooms.some(r => ATTACKS.includes(r.k)))
-  peak = Math.max(peak, hurt || g.t > 360 ? 3 : fired || g.t > 120 ? 2 : 1)
+  peak = Math.max(peak, hurt || g.t > 240 ? 3 : fired || g.t > 120 ? 2 : 1)
   return peak
 }
 
@@ -109,7 +112,8 @@ function sounds(g: Game) {
     else if (e.e === 'destroy' && !e.fell) sfx.destroy(e.k === 'lobby')
     else if (e.e === 'hire' && e.team === me) sfx.hire()
     if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.lost ? ` ${e.lost} staff lost.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
-    if (e.e === 'open') { sfx.bell(); toast('Ding ding! The market is open. Attack rooms are live.') }
+    if (e.e === 'open') { sfx.bell(); toast('Ding ding! The market is open. You can build attack rooms now.') }
+    if (e.e === 'unlock' && e.team === me) { sfx.hire(); toast(`${KINDS[e.k].name} unlocked!`) }
   }
 }
 
@@ -206,9 +210,9 @@ $('mute').addEventListener('click', () => { setMuted(!isMuted()); $('mute').clas
 $('mute').classList.toggle('off', isMuted())
 tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>Music and sound effects ${isMuted() ? 'off' : 'on'}.</p>`)
 tipOn($('help'), () => `<h3>Controls</h3>
-  <p><kbd>1</kbd>–<kbd>${BUILDABLE.length}</kbd> pick a room</p>
+  <p><kbd>1</kbd>–<kbd>4</kbd> build rooms · <kbd>Q</kbd>–<kbd>Y</kbd> attack and defence</p>
   <p><kbd>F</kbd> jump to your tower · <kbd>M</kbd> sound</p>
-  <p>Drag or <kbd>WASD</kbd> to pan · scroll to zoom</p>
+  <p>Drag or arrow keys to pan · scroll to zoom</p>
   <p><kbd>Esc</kbd> or right-click stops placing</p>
   <p>Click a rival room to focus your attacks on it</p>`)
 
@@ -228,17 +232,23 @@ function buildHtml(k: Kind) {
     k === 'recruiting' ? `<p>Each one looks after ${HR_CAP} staff and brings in a free hire every ${RECRUIT}s while you have a free desk. When HR is full, build another.</p>` :
     k === 'coffee' ? `<p>Reaches desk rooms that touch the 3×3 block around it. More coffee rooms don't stack.</p>` :
     k === 'frame' ? `<p>The cheapest way up. Rooms need more than half their width held up from below.</p>` : ''
-  return `<h3>${info.name} <kbd>${BUILDABLE.indexOf(k) + 1}</kbd></h3>
+  const lock = locked(s, k)
+  return `<h3>${info.name} <kbd>${KEY[k].toUpperCase()}</kbd></h3>
+    ${lock ? `<p class="bad">Locked: build ${lock.need} ${KINDS[lock.after].name}s to unlock (${lock.have}/${lock.need}). They can fall afterwards; it stays unlocked.</p>` : ''}
     <p class="meta"><span class="${s.cash < price(game()!, me!, k) ? 'bad' : ''}">${money(price(game()!, me!, k))}</span> · ${info.w} cell${info.w > 1 ? 's' : ''} wide · ${info.hp} hp</p>
     ${GROWTH[k] > 1 ? `<p class="dim">Each one you own makes the next ${Math.round((GROWTH[k] - 1) * 100)}% dearer.</p>` : ''}
     ${bailedOut(game()!, me!) ? `<p class="good">Bailout: ${Math.round(BAILOUT.off * 100)}% off while you're ${BAILOUT.floors}+ floors behind.</p>` : ''}
-    ${ATTACKS.includes(k) && !open(game()!) ? `<p class="bad">Holds fire until the market opens.</p>` : ''}
+    ${ATTACKS.includes(k) && !open(game()!) ? `<p class="bad">Can be built once the market opens.</p>` : ''}
     <p>${info.blurb}</p>${extra}`
 }
 function setupBuildBar() {
   const bar = $('build')
   bar.innerHTML = ''
-  for (const [i, k] of BUILDABLE.entries()) {
+  for (const ks of COLS) {
+  const col = document.createElement('div')
+  col.className = 'col'
+  bar.append(col)
+  for (const k of ks) {
     const b = document.createElement('button')
     b.className = 'card'
     b.dataset.k = k
@@ -248,13 +258,16 @@ function setupBuildBar() {
     img.alt = ''
     img.style.setProperty('--w', String(KINDS[k].w))
     b.append(img)
-    b.insertAdjacentHTML('beforeend', `<span class="name">${KINDS[k].name}</span><span class="cost">${money(KINDS[k].cost)}</span><kbd>${i + 1}</kbd>`)
+    b.insertAdjacentHTML('beforeend', `<span class="name">${KINDS[k].name}</span><span class="cost">${money(KINDS[k].cost)}</span><kbd>${KEY[k].toUpperCase()}</kbd>`)
     b.addEventListener('click', () => pick(placing === k ? null : k))
     tipOn(b, () => buildHtml(k))
-    bar.append(b)
+    col.append(b)
+  }
   }
 }
 function pick(k: Kind | null) {
+  const why = k && game() && canBuild({ ...game()!, sides: { ...game()!.sides, [me!]: { ...side(), cash: 1e9 } } }, me!, k, -1, -1)
+  if (k && why && !why.startsWith('Build inside')) { toast(why); sfx.error(); return }
   placing = k
   view?.placing(k)
   if (k) sfx.select()
@@ -298,8 +311,11 @@ function render() {
   $('rival').innerHTML = `<b>${NAME[other(me)]}</b> <span>${rs.staff} staff · ${rate(income(rs))} · ${floors(rs.rooms)} floors</span>`
   for (const b of $('build').querySelectorAll<HTMLElement>('.card')) {
     const k = b.dataset.k as Kind
+    const lock = locked(s, k), shut = ATTACKS.includes(k) && !open(g)
     b.classList.toggle('poor', s.cash < price(g, me, k))
-    b.querySelector('.cost')!.textContent = money(price(g, me, k))
+    b.classList.toggle('locked', !!lock || shut)
+    b.querySelector('.cost')!.textContent = lock ? `${lock.have}/${lock.need} ${KINDS[lock.after].name.split(' ')[0]}` : shut ? 'At the bell' : money(price(g, me, k))
+    if ((lock || shut) && placing === k) pick(null)
     b.classList.toggle('sale', bailedOut(g, me))
     b.classList.toggle('on', placing === k)
   }
@@ -357,7 +373,10 @@ window.addEventListener('keydown', e => {
   if (k === 'escape') pick(null)
   else if (k === 'm') $('mute').click()
   else if (k === 'f') view?.focus()
-  else if (/^[1-9]$/.test(k) && Number(k) <= BUILDABLE.length) { const kind = BUILDABLE[Number(k) - 1]; pick(placing === kind ? null : kind) }
+  else {
+    const kind = BUILDABLE.find(b => KEY[b] === k)
+    if (kind) pick(placing === kind ? null : kind)
+  }
 })
 
 createView($('stage')).then(v => {
