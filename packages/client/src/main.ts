@@ -3,7 +3,7 @@ import '@fontsource/vt323/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, JAM, LOB, WASHER, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -19,13 +19,13 @@ const cells = (px: number) => (px / CELL).toFixed(1)
 const touch = matchMedia('(pointer: coarse)').matches
 // The build bar is two columns of four slots: the company on 1-4, the fight on Q W A S. A tier 2 room shares its tier 1's slot,
 // and a slot only appears once something in it can be built.
-const SLOTS: Kind[][] = [['frame'], ['cubicles'], ['recruiting'], ['coffee'], ['printroom', 'copycenter'], ['breakroom', 'mailroom'], ['firewall', 'serverfarm'], ['washer', 'jammer']]
+const SLOTS: Kind[][] = [['frame'], ['cubicles'], ['recruiting'], ['coffee'], ['printroom', 'copycenter'], ['breakroom', 'mailroom'], ['firewall', 'serverfarm'], ['security', 'controlroom']]
 const SLOT_KEYS = '1234qwas'
 const KEY = Object.fromEntries(SLOTS.flatMap((ks, i) => ks.map(k => [k, SLOT_KEYS[i]]))) as Record<Kind, string>
 const COUNTER: Partial<Record<Kind, string>> = {
-  printroom: 'Stopped by a Firewall', copycenter: 'Stopped by a Server Farm (a Firewall saves 1 floor)', breakroom: 'Stopped by a Window Washer or Signal Jammer',
-  mailroom: 'Stopped by a Signal Jammer or Window Washer', firewall: 'Stops Print Rooms', serverfarm: 'Stops Print Rooms and Copy Centers',
-  washer: 'Stops Break Rooms and Mailrooms', jammer: 'Stops Break Rooms and Mailrooms',
+  printroom: 'Stopped by a Firewall', copycenter: 'Stopped by a Server Farm (a Firewall saves 1 floor)', breakroom: 'Hits 3 floors below to 2 above. Stopped by Security',
+  mailroom: 'Stopped by Security', firewall: 'Stops paper best. Bolts to the floor\'s outer room', serverfarm: 'Covers its floor and the floors either side',
+  security: 'Stops Break Rooms and Mailrooms', controlroom: 'Stops Break Rooms and Mailrooms',
 }
 
 let view: View | undefined
@@ -321,7 +321,7 @@ function render() {
     card.hidden = false
     card.innerHTML = `<p class="big ${won ? 'good' : 'bad'}">${g?.winner ? (won ? 'Hostile takeover complete!' : 'Your company went under.') : 'Match over'}</p><p>${match.ended ?? ''}</p><button id="again">Find a new match</button>`
     $('again').onclick = () => { sessionStorage.removeItem('seat'); sfx.click(); ws?.send(JSON.stringify({ t: 'requeue' })) }
-    pick(null)
+    if (placing) { placing = null; view?.placing(null) }
   } else {
     const theirs = match.seats.find(s => s.team !== me)
     card.hidden = !(theirs && !theirs.connected)
