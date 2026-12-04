@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { act, at, BAILOUT, caffeinated, canBuild, COFFEE, deskRate, GROWTH, HR_CAP, income, INSURANCE, KINDS, notRecruiting, OPEN_AT, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
 
 // A match past the opening bell with cash to burn and every tier unlocked.
-const rich = () => { const g = newGame(7); g.t = OPEN_AT; for (const t of ['blue', 'red'] as const) { g.sides[t].cash = 1e6; g.sides[t].unlocked = ['mailroom'] } return g }
+const rich = () => { const g = newGame(7); g.t = OPEN_AT; for (const t of ['blue', 'red'] as const) { g.sides[t].cash = 1e6; g.sides[t].unlocked = ['copycenter', 'mailroom', 'serverfarm', 'jammer'] } return g }
 const build = (g: Game, what: Kind, c: number, r: number, team: 'blue' | 'red' = 'blue') => assert.equal(act(g, team, { k: 'build', what, c, r }), null)
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 20; i++) step(g) }
 
@@ -106,8 +106,9 @@ test('each attack is stopped by its own wall fixture, and only that one', () => 
     run(g, 30)
     return { hits: g.ev.filter(e => e.e === 'hit' && e.team === 'red').length, blocks: g.ev.filter(e => e.e === 'block').length }
   }
-  for (const [attack, counter] of [['printroom', 'firewall'], ['breakroom', 'net'], ['mailroom', 'jammer']] as [Kind, Kind][]) {
-    const open = through(attack, null), wrong = through(attack, counter === 'firewall' ? 'net' : 'firewall'), right = through(attack, counter)
+  for (const [attack, counter] of [['printroom', 'firewall'], ['copycenter', 'serverfarm'], ['breakroom', 'washer'], ['mailroom', 'jammer'], ['breakroom', 'jammer']] as [Kind, Kind][]) {
+    const paper = attack === 'printroom' || attack === 'copycenter'
+    const open = through(attack, null), wrong = through(attack, paper ? 'washer' : 'firewall'), right = through(attack, counter)
     assert.ok(open.hits > 0, `${attack} lands with no defence`)
     assert.equal(wrong.blocks, 0, `${attack} ignores the wrong fixture`)
     assert.ok(right.blocks > 0 && right.hits < open.hits / 2, `${counter} stops most ${attack} fire (${right.hits} vs ${open.hits})`)
@@ -119,7 +120,7 @@ test('wall fixtures bolt to the facing side of a floor you own, one per floor, a
   assert.match(canBuild(g, 'blue', 'firewall', 2, 1)!, /facing wall/)
   build(g, 'frame', 2, 1)
   assert.equal(act(g, 'blue', { k: 'build', what: 'firewall', c: 2, r: 1 }), null)
-  assert.match(canBuild(g, 'blue', 'net', 2, 1)!, /already/)
+  assert.match(canBuild(g, 'blue', 'washer', 2, 1)!, /already/)
   const rm = at(s, 2, 1)!
   rm.hp = 1
   const r = rect('blue', rm)
@@ -223,4 +224,19 @@ test('a targeted rival room takes the fire of every mailroom that can reach it',
   const hits = g.ev.filter(e => e.e === 'hit')
   assert.ok(hits.length >= 6)
   assert.ok(hits.filter(e => e.e === 'hit' && e.room === front.id).length >= hits.length * 0.7, 'most hits land on the target')
+})
+
+test('a copy center fires at three floors, and a server farm covers all three where a firewall covers one', () => {
+  const hits = (fixture: Kind | null) => {
+    const g = rich()
+    build(g, 'frame', 0, 1); build(g, 'frame', 1, 1); build(g, 'frame', 2, 1); build(g, 'frame', 0, 2); build(g, 'frame', 1, 2); build(g, 'copycenter', 2, 2)
+    for (const r of [1, 2, 3]) for (const c of [0, 1, 2]) build(g, 'frame', c, r, 'red')
+    if (fixture) build(g, fixture, 0, 2, 'red')
+    for (const o of g.sides.red.rooms) o.hp = 1e9
+    run(g, 10)
+    return new Set(g.ev.flatMap(e => (e.e === 'hit' && e.team === 'red' ? [g.sides.red.rooms.find(o => o.id === e.room)!.r] : [])))
+  }
+  assert.deepEqual([...hits(null)].sort(), [1, 2, 3])
+  assert.deepEqual([...hits('firewall')].sort(), [1, 3], 'a firewall only saves its own floor')
+  assert.deepEqual([...hits('serverfarm')], [], 'a server farm saves all three')
 })

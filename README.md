@@ -13,7 +13,7 @@ The current release is an early, playable multiplayer build. Open the link, wait
 - Real-time two-player matches on an authoritative server
 - A 3-cell-wide building grid that stacks with no height limit. Rooms are 1–3 cells wide and need more than half their width supported
 - Cash and staff economy: staff earn at desks, higher floors pay more, coffee rooms boost the desks around them, recruiting rooms bring in new staff (each looks after 6)
-- Three attack rooms (Print Room fires paper straight across, Break Room lobs snacks, Mailroom sends parcel drones), each stopped by its own fixture bolted to the facing wall (Firewall, Safety Net, Signal Jammer), and towers that collapse when their supports are destroyed
+- Attack rooms that fire paper straight across (Print Room, then the three-floor Copy Center), lob snacks (Break Room) or send diving drones (Mailroom), each countered by fixtures bolted to the facing wall (Firewall, then Server Farm; Window Washer, then Signal Jammer). Build three of a tier to unlock the next; towers collapse when their supports are destroyed
 - A 90-second calm before the opening bell, click-to-target rival rooms, insurance payouts on lost rooms, and a bailout discount when you fall 3+ floors behind
 - One art asset per room with a team-colour mask, tinted Blue or Red
 - Little staff who work at their desks and wander to the water cooler and coffee machine
