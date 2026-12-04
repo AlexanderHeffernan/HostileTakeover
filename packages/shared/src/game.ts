@@ -23,7 +23,7 @@ export const KINDS: Record<Kind, KindInfo> = {
   mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, blurb: 'Sends drones that dive onto any room.' },
   firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into this floor.' },
   serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into 3 floors.' },
-  security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A guard sprays snacks and drones out of the air nearby.' },
+  security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A foam turret sprays snacks and drones out of the air nearby.' },
   controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'copycenter', 'breakroom', 'mailroom']
@@ -56,7 +56,7 @@ export const DRONE = { reload: 6, dmg: 55, speed: 95, cruise: 40 } // cruise: px
 export const GUARD: Partial<Record<Kind, { reload: number; radius: number }>> = { security: { reload: 1.4, radius: 170 }, controlroom: { reload: 0.9, radius: 340 } }
 export const WALL_W = 24 // how far a wall fixture sticks out from the tower, in px
 /** Where shots leave a weapon room, in px inside its unflipped art (it faces right). */
-export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [127, 36], breakroom: [63, 15], mailroom: [127, 28], security: [63, 16], controlroom: [127, 19] }
+export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [127, 36], breakroom: [63, 15], mailroom: [127, 28], security: [63, 23], controlroom: [127, 19] }
 
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
 /** A fixture on the outside of floor r, bolted to that floor's outermost room on the rival's side. */
