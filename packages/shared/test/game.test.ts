@@ -141,7 +141,7 @@ test('a break room only aims a few floors either side of its own, so from high u
   assert.ok(hit.every(r => r >= 8 - LOB.below - 1), `hits stay near its floor: ${hit}`)
 })
 
-test('a firewall bolts to the room on its floor closest to the rival, one per floor, and falls with the floor', () => {
+test('a firewall bolts to the room on its floor closest to the rival, one per floor, and falls with that room', () => {
   const g = rich(), s = g.sides.blue
   assert.match(canBuild(g, 'blue', 'firewall', 2, 1)!, /one of your floors/)
   build(g, 'frame', 0, 1)
@@ -150,13 +150,13 @@ test('a firewall bolts to the room on its floor closest to the rival, one per fl
   build(g, 'frame', 2, 1)
   assert.equal(wallRect('blue', 1, mount(s, 'blue', 1)).x, colX('blue', 3), 'and it moves out as the floor grows')
   assert.match(canBuild(g, 'blue', 'serverfarm', 2, 1)!, /already/)
-  s.rooms = s.rooms.filter(o => !(o.r === 1 && o.c === 0))
   const rm = at(s, 2, 1)!
   rm.hp = 1
   const r = rect('blue', rm)
   g.shots.push({ id: 999, kind: 'lob', team: 'red', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 1 })
   step(g)
-  assert.equal(s.walls.length, 0)
+  assert.ok(at(s, 0, 1), 'the floor still has a room')
+  assert.equal(s.walls.length, 0, 'but the firewall went down with the room it was on, rather than moving inwards')
 })
 
 test('towers have no height limit', () => {

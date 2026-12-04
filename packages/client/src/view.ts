@@ -301,10 +301,10 @@ export async function createView(host: HTMLElement): Promise<View> {
         wallLayer.addChild(box)
         v = { box, base, fire, fireFrames: flames, w, t: team }
         walls.set(key, v)
-        if (!first) { const q = wallRect(team, w.r, mount(g.sides[team], team, w.r)); burst(q.x + q.w / 2, q.y + q.h / 2, 10, [0xd8d2c4, 0xffffff], 50, 0.4, 0.6) }
+        if (!first) { const q = wallRect(team, w.r, w.c); burst(q.x + q.w / 2, q.y + q.h / 2, 10, [0xd8d2c4, 0xffffff], 50, 0.4, 0.6) }
       }
       v.w = w
-      const q = wallRect(team, w.r, mount(g.sides[team], team, w.r))
+      const q = wallRect(team, w.r, w.c)
       v.box.position.set(q.x, q.y)
     }
     for (const [k, v] of walls) if (!seen.has(k)) { v.box.destroy({ children: true }); walls.delete(k) }

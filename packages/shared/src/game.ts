@@ -60,7 +60,8 @@ export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63,
 
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
 /** A fixture on the outside of floor r, bolted to that floor's outermost room on the rival's side. */
-export interface Wall { id: number; k: Kind; r: number }
+/** A fixture bolted to the outside of the room at column c of floor r; it goes down with that room. */
+export interface Wall { id: number; k: Kind; r: number; c: number }
 // hire: seconds until recruiting brings in the next person; target: the rival room your attacks are focused on
 export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; walls: Wall[]; target: number | null; unlocked: Kind[] }
 // lob: falls under gravity; paper: flies straight; drone: steers to its target room (tgt) and dives onto it.
@@ -210,13 +211,15 @@ export function act(g: Game, team: Team, a: Action): string | null {
   const paid = price(g, team, a.what)
   s.cash -= paid
   if (KINDS[a.what].wall) {
-    const w: Wall = { id: g.next++, k: a.what, r: a.r }
+    const w: Wall = { id: g.next++, k: a.what, r: a.r, c: mount(s, team, a.r) }
     s.walls.push(w)
     g.ev.push({ e: 'build', team, room: w.id })
     return null
   }
   const rm: Room = { id: g.next++, k: a.what, c: a.c, r: a.r, hp: KINDS[a.what].hp, cd: 1, paid }
   s.rooms.push(rm)
+  // A fixture on this floor moves out onto a new room built in front of it, so it stays on the outside.
+  for (const w of s.walls) if (w.r === rm.r) w.c = mount(s, team, w.r)
   // Unlocks stick: losing the rooms later doesn't take the next tier away.
   for (const k of Object.keys(UNLOCK) as Kind[]) {
     const lock = locked(s, k)
@@ -244,7 +247,7 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
       if (!stands(s, o.c, o.r, KINDS[o.k].w)) { destroy(g, team, o, true); again = true; break }
     }
   }
-  for (const w of [...s.walls]) if (mount(s, team, w.r) < 0) {
+  for (const w of [...s.walls]) if (!at(s, w.c, w.r)) {
     s.walls.splice(s.walls.indexOf(w), 1)
     g.ev.push({ e: 'unbolt', team, k: w.k, r: w.r })
   }
@@ -254,7 +257,7 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
 function stopper(g: Game, foeTeam: Team, sh: Shot): Wall | undefined {
   const foe = g.sides[foeTeam]
   return foe.walls.find(w => {
-    const q = wallRect(foeTeam, w.r, mount(foe, foeTeam, w.r)), span = w.k === 'serverfarm' ? CELL : 0
+    const q = wallRect(foeTeam, w.r, w.c), span = w.k === 'serverfarm' ? CELL : 0
     return sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y - span && sh.y < q.y + q.h + span
   })
 }
