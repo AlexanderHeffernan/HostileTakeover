@@ -8,29 +8,29 @@ export const TOWER_COL: Record<Team, number> = { blue: 2, red: 9 } // each tower
 export const TICK = 1 / 20
 export const GRAVITY = 420
 
-export type Kind = 'lobby' | 'frame' | 'cubicles' | 'coffee' | 'recruiting' | 'printroom' | 'copycenter' | 'breakroom' | 'mailroom' | 'firewall' | 'serverfarm' | 'washer' | 'jammer'
-// A wall fixture bolts onto the outside of the tower's facing wall, one per floor, instead of filling cells.
+export type Kind = 'lobby' | 'frame' | 'cubicles' | 'coffee' | 'recruiting' | 'printroom' | 'copycenter' | 'breakroom' | 'mailroom' | 'firewall' | 'serverfarm' | 'security' | 'controlroom'
+// A wall fixture bolts onto the outside of a floor's outermost room on the rival's side, one per floor, instead of filling cells.
 export interface KindInfo { name: string; w: number; cost: number; hp: number; desks: number; blurb: string; wall?: true }
 export const KINDS: Record<Kind, KindInfo> = {
   lobby: { name: 'Lobby', w: 3, cost: 0, hp: 600, desks: 1, blurb: 'Your HQ. Lose it and you lose.' },
   frame: { name: 'Steel Frame', w: 1, cost: 15, hp: 60, desks: 0, blurb: 'Cheap. Holds up the floors above.' },
   cubicles: { name: 'Cubicles', w: 2, cost: 60, hp: 120, desks: 2, blurb: '2 desks. Staff here earn cash, more on higher floors.' },
   coffee: { name: 'Coffee Room', w: 1, cost: 70, hp: 80, desks: 0, blurb: 'Desks next to it earn 50% more.' },
-  recruiting: { name: 'Recruiting', w: 2, cost: 80, hp: 140, desks: 0, blurb: 'Brings in free staff, up to 8 per room.' },
+  recruiting: { name: 'Recruiting', w: 1, cost: 80, hp: 100, desks: 0, blurb: 'Brings in free staff, up to 6 per room.' },
   copycenter: { name: 'Copy Center', w: 2, cost: 160, hp: 160, desks: 0, blurb: 'Fires paper across 3 floors at once.' },
   printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'Fires paper straight across its floor.' },
   breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, blurb: 'Lobs snacks at the rival tower.' },
   mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, blurb: 'Sends drones that dive onto any room.' },
-  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Burns paper fired at this floor.' },
-  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'Burns paper fired at 3 floors.' },
-  washer: { name: 'Window Washer', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Blocks snacks and drones near his floor.' },
-  jammer: { name: 'Signal Jammer', w: 1, cost: 120, hp: 0, desks: 0, wall: true, blurb: 'Shoots down snacks and drones near your tower.' },
+  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into this floor.' },
+  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into 3 floors.' },
+  security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A guard sprays snacks and drones out of the air nearby.' },
+  controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'copycenter', 'breakroom', 'mailroom']
-export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...ATTACKS, 'firewall', 'serverfarm', 'washer', 'jammer']
+export const BUILDABLE: Kind[] = ['frame', 'cubicles', 'recruiting', 'coffee', ...ATTACKS, 'firewall', 'serverfarm', 'security', 'controlroom']
 /** Next-tier rooms: build this many of the tier below and the next one is yours for the rest of the match. */
 export const UNLOCK: Partial<Record<Kind, { after: Kind; n: number }>> = {
-  copycenter: { after: 'printroom', n: 3 }, mailroom: { after: 'breakroom', n: 3 }, serverfarm: { after: 'firewall', n: 3 }, jammer: { after: 'washer', n: 3 },
+  copycenter: { after: 'printroom', n: 3 }, mailroom: { after: 'breakroom', n: 3 }, serverfarm: { after: 'firewall', n: 3 }, controlroom: { after: 'security', n: 3 },
 }
 
 export const START_CASH = 250
@@ -38,24 +38,25 @@ export const DESK_RATE = 2 // cash per second for a staffed desk on the ground f
 export const FLOOR_BONUS = 0.1 // each floor up pays this much more, as a share of the ground rate
 export const COFFEE = 0.5 // extra pay for desks in a room touching a coffee room's 3x3 block; several coffee rooms don't stack
 export const RECRUIT = 10 // seconds per new hire for one recruiting room; n rooms bring someone in every RECRUIT / n
-export const HR_CAP = 8 // staff each recruiting room looks after; past that, recruiting stops until you build another
+export const HR_CAP = 6 // staff each recruiting room looks after; past that, recruiting stops until you build another
 export const OPEN_AT = 90 // seconds of calm before the opening bell: until then attack rooms can't be built
 export const INSURANCE = 0.5 // share of what a room cost that comes back when it is destroyed
 export const BAILOUT = { floors: 3, off: 0.2 } // rooms cost this much less while your tower is this many floors shorter
 /** Each room of a kind costs this many times the last one you built. Staff are free, so compounding prices are the brake. */
-export const GROWTH: Record<Kind, number> = { lobby: 1, frame: 1, cubicles: 1.3, coffee: 1.4, recruiting: 1.5, printroom: 1.15, copycenter: 1.15, breakroom: 1.15, mailroom: 1.15, firewall: 1.1, serverfarm: 1.1, washer: 1.1, jammer: 1.1 }
+export const GROWTH: Record<Kind, number> = { lobby: 1, frame: 1, cubicles: 1.3, coffee: 1.4, recruiting: 1.5, printroom: 1.15, copycenter: 1.15, breakroom: 1.15, mailroom: 1.15, firewall: 1.1, serverfarm: 1.1, security: 1.15, controlroom: 1.15 }
 export const PRINT = { reload: 0.8, dmg: 10, speed: 260 }
-export const LOB = { reload: 3, dmg: 30, range: 330, perRow: 45, drop: 0.12 }
+// below/above: the floors a break room aims at, relative to its own. Lobbing from high up can't reach a lobby.
+export const LOB = { reload: 3, dmg: 30, range: 330, perRow: 45, below: 3, above: 2 }
 export const DRONE = { reload: 6, dmg: 55, speed: 95, cruise: 40 } // cruise: px above the rival's roof
-export const WASHER = { reset: 2 }
-export const JAM = { reload: 2, reach: 128 } // reach: px beyond the tower's sides (two cells) a jammer covers, at any height
+/** Interceptor rooms: how often they spray and how far (px from the nozzle) they reach. */
+export const GUARD: Partial<Record<Kind, { reload: number; radius: number }>> = { security: { reload: 1.4, radius: 170 }, controlroom: { reload: 0.9, radius: 340 } }
 export const WALL_W = 24 // how far a wall fixture sticks out from the tower, in px
 /** Where shots leave a weapon room, in px inside its unflipped art (it faces right). */
-export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [127, 36], breakroom: [63, 15], mailroom: [127, 28] }
+export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63, 35], copycenter: [127, 36], breakroom: [63, 15], mailroom: [127, 28], security: [63, 16], controlroom: [127, 19] }
 
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
-/** A fixture on the outside of floor r's facing wall. cd: seconds until a washer is ready or a jammer can fire again. */
-export interface Wall { id: number; k: Kind; r: number; cd: number }
+/** A fixture on the outside of floor r, bolted to that floor's outermost room on the rival's side. */
+export interface Wall { id: number; k: Kind; r: number }
 // hire: seconds until recruiting brings in the next person; target: the rival room your attacks are focused on
 export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; walls: Wall[]; target: number | null; unlocked: Kind[] }
 // lob: falls under gravity; paper: flies straight; drone: steers to its target room (tgt) and dives onto it.
@@ -65,9 +66,9 @@ export type Ev =
   | { e: 'build'; team: Team; room: number }
   | { e: 'hire'; team: Team }
   | { e: 'fire'; team: Team; room: number; shot: number }
-  | { e: 'hit'; team: Team; room: number; x: number; y: number } // team: whose room was hit
+  | { e: 'hit'; team: Team; room: number; shot: ShotKind; x: number; y: number } // team: whose room was hit
   | { e: 'miss'; x: number; y: number }
-  | { e: 'block'; team: Team; wall: number; k: Kind; r: number; shot: ShotKind; x: number; y: number } // team: whose wall stopped it
+  | { e: 'block'; team: Team; by: number; k: Kind; r: number; shot: ShotKind; x: number; y: number } // team: whose fixture or room stopped it
   | { e: 'unbolt'; team: Team; k: Kind; r: number } // a wall fixture fell with the room behind it
   | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; lost: number; payout: number }
   | { e: 'open' }
@@ -99,8 +100,13 @@ export function muzzle(team: Team, rm: Room): [number, number] {
 }
 /** The column that faces the rival, and the strip outside it where wall fixtures go. */
 export const face = (team: Team) => (team === 'blue' ? TOWER_W - 1 : 0)
-export function wallRect(team: Team, r: number) {
-  return { x: team === 'blue' ? colX(team, TOWER_W) : colX(team, 0) - WALL_W, y: rowY(r), w: WALL_W, h: CELL }
+/** The column a fixture on floor r bolts to: the floor's room closest to the rival, or -1 when the floor is empty. */
+export function mount(s: Side, team: Team, r: number) {
+  return (team === 'blue' ? [2, 1, 0] : [0, 1, 2]).find(c => at(s, c, r)) ?? -1
+}
+/** Where a fixture bolted to column c of floor r sits: the strip just outside that cell, on the rival's side. */
+export function wallRect(team: Team, r: number, c = face(team)) {
+  return { x: team === 'blue' ? colX(team, c + 1) : colX(team, c) - WALL_W, y: rowY(r), w: WALL_W, h: CELL }
 }
 export const at = (s: Side, c: number, r: number) => s.rooms.find(o => o.r === r && c >= o.c && c < o.c + KINDS[o.k].w)
 /** How many of the cells under a room of width w at (c, r) hold something up. */
@@ -109,8 +115,8 @@ export function support(s: Side, c: number, r: number, w: number) {
   for (let i = 0; i < w; i++) if (at(s, c + i, r - 1)) n++
   return n
 }
-/** A room stands when more than half of its width has something under it. */
-export const stands = (s: Side, c: number, r: number, w: number) => r === 0 || support(s, c, r, w) * 2 > w
+/** A room stands when at least half of its width has something under it: a 2-wide room stands on one cell, a 3-wide on two. */
+export const stands = (s: Side, c: number, r: number, w: number) => r === 0 || support(s, c, r, w) * 2 >= w
 
 // ---------- economy ----------
 /** Whether a room has a cell in the 3x3 block around one of this side's coffee rooms. */
@@ -173,14 +179,14 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
   const lock = locked(s, k)
   if (lock) return `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).`
   if (info.wall) {
-    if (!Number.isInteger(r) || r < 0 || !at(s, face(team), r)) return 'Bolt it to the facing wall of one of your floors.'
+    if (!Number.isInteger(r) || r < 0 || mount(s, team, r) < 0) return 'Bolt it to one of your floors.'
     if (s.walls.some(w => w.r === r)) return 'That floor already has a fixture.'
     if (s.cash < price(g, team, k)) return 'Not enough cash.'
     return null
   }
   if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c + info.w > TOWER_W || r < 1) return 'Build inside your tower.'
   for (let i = 0; i < info.w; i++) if (at(s, c + i, r)) return 'Something is already there.'
-  if (!stands(s, c, r, info.w)) return info.w === 3 ? 'Needs support under at least 2 cells.' : 'Needs support under every cell.'
+  if (!stands(s, c, r, info.w)) return info.w === 3 ? 'Needs support under at least 2 cells.' : 'Needs support under it.'
   if (s.cash < price(g, team, k)) return 'Not enough cash.'
   return null
 }
@@ -200,7 +206,7 @@ export function act(g: Game, team: Team, a: Action): string | null {
   const paid = price(g, team, a.what)
   s.cash -= paid
   if (KINDS[a.what].wall) {
-    const w: Wall = { id: g.next++, k: a.what, r: a.r, cd: 0 }
+    const w: Wall = { id: g.next++, k: a.what, r: a.r }
     s.walls.push(w)
     g.ev.push({ e: 'build', team, room: w.id })
     return null
@@ -234,28 +240,19 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
       if (!stands(s, o.c, o.r, KINDS[o.k].w)) { destroy(g, team, o, true); again = true; break }
     }
   }
-  for (const w of [...s.walls]) if (!at(s, face(team), w.r)) {
+  for (const w of [...s.walls]) if (mount(s, team, w.r) < 0) {
     s.walls.splice(s.walls.indexOf(w), 1)
     g.ev.push({ e: 'unbolt', team, k: w.k, r: w.r })
   }
 }
 
-/** The wall fixture that stops this shot where it is now, if any. Each kind stops one attack. */
+/** The fixture this shot flies into, if any: fire stops whatever hits it. A server farm's fire covers the floors either side too. */
 function stopper(g: Game, foeTeam: Team, sh: Shot): Wall | undefined {
   const foe = g.sides[foeTeam]
-  for (const w of foe.walls) {
-    const q = wallRect(foeTeam, w.r)
-    if (w.k === 'firewall' && sh.kind === 'paper') {
-      if (sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y && sh.y < q.y + q.h) return w
-    } else if (w.k === 'serverfarm' && sh.kind === 'paper') {
-      if (sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y - CELL && sh.y < q.y + 2 * CELL) return w
-    } else if (w.k === 'washer' && (sh.kind === 'lob' || sh.kind === 'drone') && w.cd <= 0) {
-      // The washer's cradle covers its strip and the facing column, from the floor above to the floor below.
-      const x0 = foeTeam === 'blue' ? q.x - CELL : q.x, x1 = x0 + CELL + WALL_W
-      if (sh.x >= x0 && sh.x < x1 && sh.y >= q.y - CELL && sh.y < q.y + 2 * CELL) return w
-    }
-  }
-  return undefined
+  return foe.walls.find(w => {
+    const q = wallRect(foeTeam, w.r, mount(foe, foeTeam, w.r)), span = w.k === 'serverfarm' ? CELL : 0
+    return sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y - span && sh.y < q.y + q.h + span
+  })
 }
 
 // ---------- the clock ----------
@@ -293,10 +290,11 @@ export function step(g: Game, dt = TICK) {
         shot = { id: g.next++, team, kind: 'paper', x: mx, y: my, vx: dir * PRINT.speed, vy: 0, row: rm.r }
         rm.cd = PRINT.reload
       } else if (rm.k === 'breakroom') {
-        // Lob at a random room on the rival's facing side in reach (or the target, if it is in reach); the arc decides what it hits.
-        const reach = range(rm.r), fc = face(foeTeam)
-        const inReach = (o: Room) => { const q = rect(foeTeam, o); return Math.abs(q.x + q.w / 2 - mx) <= reach }
-        const front = foe.rooms.filter(o => o.c <= fc && o.c + KINDS[o.k].w > fc && inReach(o))
+        // Lob at a random room on the rival's near side, a few floors either side of this one and in reach (or the target, if it is);
+        // the arc decides what it actually hits. From high up a lobby is out of range: that takes drones.
+        const reach = range(rm.r)
+        const inReach = (o: Room) => { const q = rect(foeTeam, o); return o.r >= rm.r - LOB.below && o.r <= rm.r + LOB.above && Math.abs(q.x + q.w / 2 - mx) <= reach }
+        const front = foe.rooms.filter(o => { const m = mount(foe, foeTeam, o.r); return o.c <= m && o.c + KINDS[o.k].w > m && inReach(o) })
         const pickRoom = focus && inReach(focus) ? focus : front[Math.floor(rand(g) * front.length)]
         if (!pickRoom) { rm.cd = 0.5; continue }
         const tgt = rect(foeTeam, pickRoom)
@@ -314,22 +312,21 @@ export function step(g: Game, dt = TICK) {
       g.ev.push({ e: 'fire', team, room: rm.id, shot: shot.id })
     }
   }
-  // Jammers knock down the nearest rival drone or snack near the tower, at any height; washers recover after a block.
-  for (const team of TEAMS) for (const w of g.sides[team].walls) {
-    w.cd = Math.max(0, w.cd - dt)
-    if (w.k !== 'jammer' || w.cd > 0) continue
-    const q = wallRect(team, w.r), cx = q.x + q.w / 2, cy = q.y + q.h / 2
-    const x0 = colX(team, 0) - JAM.reach, x1 = colX(team, TOWER_W) + JAM.reach
-    let best: Shot | undefined, bd = Infinity
+  // Security rooms spray the nearest rival snack or drone in reach out of the air. Paper is for firewalls.
+  for (const team of TEAMS) for (const rm of g.sides[team].rooms) {
+    const gd = GUARD[rm.k]
+    if (!gd || (rm.cd -= dt) > 0) continue
+    const [mx, my] = muzzle(team, rm)
+    let best: Shot | undefined, bd = gd.radius
     for (const sh of g.shots) {
-      if (sh.team === team || sh.kind === 'paper' || sh.x < x0 || sh.x > x1) continue
-      const d = Math.hypot(sh.x - cx, sh.y - cy)
+      if (sh.team === team || sh.kind === 'paper') continue
+      const d = Math.hypot(sh.x - mx, sh.y - my)
       if (d < bd) { bd = d; best = sh }
     }
-    if (!best) continue
+    if (!best) { rm.cd = 0; continue }
     g.shots.splice(g.shots.indexOf(best), 1)
-    g.ev.push({ e: 'block', team, wall: w.id, k: w.k, r: w.r, shot: best.kind, x: best.x, y: best.y })
-    w.cd = JAM.reload
+    g.ev.push({ e: 'block', team, by: rm.id, k: rm.k, r: rm.r, shot: best.kind, x: best.x, y: best.y })
+    rm.cd = gd.reload
   }
   // Snacks fly in an arc, paper flies straight, drones climb over the rival's roof and dive. Each bursts on the first rival room it reaches.
   for (const sh of [...g.shots]) {
@@ -343,15 +340,14 @@ export function step(g: Game, dt = TICK) {
     const stop = stopper(g, foeTeam, sh)
     if (stop) {
       g.shots.splice(g.shots.indexOf(sh), 1)
-      if (stop.k === 'washer') stop.cd = WASHER.reset
-      g.ev.push({ e: 'block', team: foeTeam, wall: stop.id, k: stop.k, r: stop.r, shot: sh.kind, x: sh.x, y: sh.y })
+      g.ev.push({ e: 'block', team: foeTeam, by: stop.id, k: stop.k, r: stop.r, shot: sh.kind, x: sh.x, y: sh.y })
       continue
     }
     const hit = foe.rooms.find(o => { const q = rect(foeTeam, o); return sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y && sh.y < q.y + q.h })
     if (hit) {
       g.shots.splice(g.shots.indexOf(sh), 1)
-      hit.hp -= sh.kind === 'paper' ? PRINT.dmg : sh.kind === 'drone' ? DRONE.dmg : LOB.dmg * (1 + LOB.drop * Math.max(0, sh.row - hit.r))
-      g.ev.push({ e: 'hit', team: foeTeam, room: hit.id, x: sh.x, y: sh.y })
+      hit.hp -= sh.kind === 'paper' ? PRINT.dmg : sh.kind === 'drone' ? DRONE.dmg : LOB.dmg
+      g.ev.push({ e: 'hit', team: foeTeam, room: hit.id, shot: sh.kind, x: sh.x, y: sh.y })
       if (hit.hp <= 0) destroy(g, foeTeam, hit, false)
       if (g.winner) return
     } else if (sh.y >= 0 || sh.x < -CELL * 4 || sh.x > (COLS + 4) * CELL) {
