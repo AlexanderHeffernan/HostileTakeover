@@ -4,15 +4,29 @@ import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { readFile } from 'node:fs/promises'
+import { createWriteStream, mkdirSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { parseClient, TICK_HZ, type ServerMsg } from '../../shared/src/protocol.ts'
-import { Lobby, type Conn } from './lobby.ts'
+import { Lobby, type Conn, type Log } from './lobby.ts'
 
 const PORT = Number(process.env.PORT ?? 8090)
 const STATIC = process.env.STATIC_DIR ?? new URL('../../client/dist/', import.meta.url).pathname
 
-const lobby = new Lobby()
+// Every match is written to LOG_DIR (default: logs/ at the repository root) as JSON lines, for playtest reports (pnpm report).
+const LOG_DIR = process.env.LOG_DIR ?? new URL('../../../logs/', import.meta.url).pathname
+function record(id: string): Log | null {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    const out = createWriteStream(join(LOG_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`))
+    out.on('error', e => console.error('match log:', e.message))
+    return { line: o => out.write(JSON.stringify(o) + '\n'), close: () => out.end() }
+  } catch (e) {
+    console.error('match log:', (e as Error).message)
+    return null
+  }
+}
+const lobby = new Lobby(Date.now, record)
 let tick = 0
 setInterval(() => {
   lobby.step()

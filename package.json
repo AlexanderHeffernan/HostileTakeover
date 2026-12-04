@@ -7,7 +7,8 @@
     "build": "pnpm --filter client build",
     "start": "node packages/server/src/main.ts",
     "test": "node --test packages/*/test/",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "report": "node packages/server/src/report.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
