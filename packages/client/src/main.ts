@@ -3,7 +3,7 @@ import '@fontsource/vt323/400.css'
 import './style.css'
 import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, AFTER_BELL, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -20,7 +20,7 @@ const touch = matchMedia('(pointer: coarse)').matches
 // The build bar is two columns of four slots: the company on 1-4, the fight on Q W A S. A tier 2 room shares its tier 1's slot,
 // and a slot only appears once something in it can be built.
 const SLOTS: Kind[][] = [['frame'], ['cubicles'], ['recruiting'], ['coffee'], ['printroom', 'copycenter'], ['breakroom', 'mailroom'], ['firewall', 'serverfarm'], ['security', 'controlroom']]
-const SLOT_KEYS = '1234qwas'
+const SLOT_KEYS = '1234qwer'
 const KEY = Object.fromEntries(SLOTS.flatMap((ks, i) => ks.map(k => [k, SLOT_KEYS[i]]))) as Record<Kind, string>
 const COUNTER: Partial<Record<Kind, string>> = {
   printroom: 'Stopped by a Firewall', copycenter: 'Stopped by a Server Farm (a Firewall saves 1 floor)', breakroom: 'Hits 3 floors below to 2 above. Stopped by Security',
@@ -230,7 +230,7 @@ $('mute').addEventListener('click', () => { setMuted(!isMuted()); $('mute').clas
 $('mute').classList.toggle('off', isMuted())
 tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>${isMuted() ? 'Off' : 'On'}.</p>`)
 tipOn($('help'), () => `<h3>Controls</h3>
-  <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd> <kbd>W</kbd> attacks · <kbd>A</kbd> <kbd>S</kbd> defences</p>
+  <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd> <kbd>W</kbd> attacks · <kbd>E</kbd> <kbd>R</kbd> defences</p>
   <p>Drag to pan · scroll to zoom · <kbd>F</kbd> find your tower</p>
   <p>Click a rival room to target it</p>`)
 
@@ -243,10 +243,14 @@ function buildHtml(k: Kind) {
     <p class="meta"><span class="${side().cash < cost ? 'bad' : 'good'}">${money(cost)}</span>${info.wall ? ' · on your outer wall' : info.w > 1 ? ` · ${info.w} cells` : ''}${bailedOut(g, me!) ? ' · <span class="good">20% off</span>' : ''}</p>
     <p>${info.blurb}</p>
     ${COUNTER[k] ? `<p class="dim">${COUNTER[k]}</p>` : ''}
+    ${nextUp(k)}
     ${other_ ? `<p class="dim">Press <kbd>${KEY[k].toUpperCase()}</kbd> again for the ${KINDS[other_].name}</p>` : ''}`
 }
-/** Whether a kind can be built right now, ignoring cash and room: attacks wait for the bell, tier 2 for three of tier 1. */
-const available = (k: Kind) => !(ATTACKS.includes(k) && !open(game()!)) && !locked(side(), k)
+/** Whether a kind can be built right now, ignoring cash and room: attacks and defences wait for the bell, tier 2 for enough of tier 1. */
+const available = (k: Kind) => !(AFTER_BELL.includes(k) && !open(game()!)) && !locked(side(), k)
+/** The tier 2 a tier 1 room is working towards, if it's still locked: what it is and how far along. */
+const upgrade = (k: Kind) => { const up = SLOTS.find(ks => ks[0] === k)?.[1]; const lock = up && locked(side(), up); return lock ? { up: up!, ...lock } : null }
+const nextUp = (k: Kind) => { const u = upgrade(k); return u ? `<p class="dim">${KINDS[u.up].name} at ${u.need} built: <b>${u.have}/${u.need}</b></p>` : '' }
 // Which tier each two-tier slot shows; it follows the last one you picked.
 const shown: Kind[] = SLOTS.map(ks => ks[0])
 const artUrl = new Map<Kind, string>()
@@ -277,6 +281,10 @@ function setupBuildBar() {
           tabs.append(tab)
         })
         b.append(tabs)
+        const next = document.createElement('span')
+        next.className = 'next'
+        next.innerHTML = '<em></em><b><i></i></b>'
+        b.append(next)
       }
       b.addEventListener('click', () => pick(placing === shown[i] ? null : shown[i]))
       tipOn(b, () => buildHtml(shown[i]))
@@ -293,9 +301,9 @@ function slotKey(i: number) {
   pick(next ?? null)
 }
 function pick(k: Kind | null) {
-  // Locked cards say why instead of starting placement: attacks wait for the bell, tier 2 waits for three of tier 1.
+  // Locked cards say why instead of starting placement: attacks and defences wait for the bell, tier 2 for enough of tier 1.
   const g = game(), lock = k && g ? locked(side(), k) : null
-  const why = !k || !g ? null : ATTACKS.includes(k) && !open(g) ? 'Attack rooms can be built once the market opens.'
+  const why = !k || !g ? null : AFTER_BELL.includes(k) && !open(g) ? 'Attacks and defences open with the market.'
     : lock ? `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).` : null
   if (why) { toast(why); sfx.error(); return }
   placing = k
@@ -353,6 +361,11 @@ function render() {
     b.querySelector('.cost')!.textContent = money(price(g, me, k))
     b.classList.toggle('poor', s.cash < price(g, me, k))
     b.classList.toggle('on', ks.includes(placing as Kind))
+    const next = b.querySelector<HTMLElement>('.next'), u = upgrade(ks[0])
+    if (next) {
+      next.hidden = !u
+      if (u) { next.querySelector('em')!.textContent = `II ${u.have}/${u.need}`; next.querySelector<HTMLElement>('b i')!.style.width = `${(u.have / u.need) * 100}%` }
+    }
     for (const t of b.querySelectorAll<HTMLElement>('.tabs i')) { t.hidden = !now.has(t.dataset.k as Kind) || ks.filter(o => now.has(o)).length < 2; t.classList.toggle('on', t.dataset.k === k) }
   }
   for (const col of $('build').querySelectorAll<HTMLElement>('.col')) col.hidden = ![...col.children].some(c => !(c as HTMLElement).hidden)
@@ -461,4 +474,4 @@ $('play').addEventListener('click', () => {
 })
 void __V__
 void TEAMS
-if (location.search.includes('debug')) Object.assign(window, { __g: { get match() { return match }, get me() { return me }, get view() { return view }, get ws() { return ws }, send, act, step } })
+if (location.search.includes('debug')) Object.assign(window, { __g: { get match() { return match }, get me() { return me }, get view() { return view }, get ws() { return ws }, send, act, step, render } })
