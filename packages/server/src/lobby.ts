@@ -106,7 +106,7 @@ export class Lobby {
       const n = g.ev.length
       step(g)
       if (m.log) {
-        for (const e of g.ev.slice(n)) m.log.line({ k: 'ev', tick: m.state.tick, ...e })
+        for (const e of g.ev.slice(n)) m.log.line({ ...e, k: 'ev', tick: m.state.tick, kind: 'k' in e ? e.k : undefined })
         if (m.state.tick % SNAP_TICKS === 0) m.log.line({ k: 'snap', tick: m.state.tick, t: g.t, sides: summary(g) })
       }
       if (g.winner) { this.end(m, `${g.winner === 'blue' ? 'Blue' : 'Red'} took over the market.`); continue }

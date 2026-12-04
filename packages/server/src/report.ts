@@ -24,7 +24,8 @@ for (const file of files) {
   console.log(`\n=== ${file.split('/').pop()}  ${end ? `${clock(end.t)}, ${end.why}` : 'unfinished'}`)
 
   const acts = lines.filter(l => l.k === 'act')
-  const evs = lines.filter(l => l.k === 'ev')
+  // Event lines; older logs let an event's own k (the room kind) overwrite the line's 'ev' marker.
+  const evs = lines.filter(l => l.e && l.k !== 'act').map(l => (l.k === 'ev' && 'kind' in l ? { ...l, k: l.kind } : l))
   const kindOf = new Map<string, string>() // `${team}:${id}` -> room kind, from builds
   for (const a of acts) for (const e of a.ev ?? []) if (e.e === 'build' && a.a.k === 'build') kindOf.set(`${a.team}:${e.room}`, a.a.what)
   for (const team of TEAMS) {
@@ -63,7 +64,7 @@ for (const file of files) {
       g.ev = []
     }
     while (ticks < end.tick && !g.winner) { step(g); ticks++; g.ev = [] }
-    const same = TEAMS.every(t => height(g.sides[t]) === end.sides[t].floors && g.sides[t].staff === end.sides[t].staff) && g.winner === end.winner
+    const same = TEAMS.every(t => height(g.sides[t]) === (end.sides[t].floors ?? 0) && g.sides[t].staff === end.sides[t].staff) && g.winner === end.winner
     console.log(`\n  replay ${same ? 'matches' : 'DIFFERS from'} the log`)
   }
 }

@@ -148,7 +148,7 @@ export function income(s: Side) {
   return sum
 }
 export const recruiters = (s: Side) => s.rooms.filter(rm => rm.k === 'recruiting').length
-export const height = (s: Side) => Math.max(...s.rooms.map(o => o.r)) + 1
+export const height = (s: Side) => Math.max(-1, ...s.rooms.map(o => o.r)) + 1
 /** Whether this side gets the bailout discount: its tower is well behind the rival's. */
 export const bailedOut = (g: Game, team: Team) => height(g.sides[other(team)]) - height(g.sides[team]) >= BAILOUT.floors
 /** What the next room of this kind costs this side: the base price, compounded for each one already standing, less any bailout. */
