@@ -81,6 +81,7 @@ function leave() {
   sock?.close()
   sessionStorage.removeItem('seat'); sessionStorage.removeItem('live')
   match = undefined; pauseOpen = false; tutor = 0
+  view?.clear()
   if (placing) { placing = null; view?.placing(null) }
   for (const id of ['top', 'build', 'rival', 'card', 'pause', 'tutor', 'bell', 'hint', 'banner']) $(id).hidden = true
   $('title').classList.remove('out')

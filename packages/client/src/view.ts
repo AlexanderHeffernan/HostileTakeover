@@ -57,6 +57,8 @@ export interface View {
   onTap: (wx: number, wy: number) => void
   onCancel: () => void
   onHover: (h: Hover | null, sx: number, sy: number) => void
+  /** Forget the match: clear its towers, staff and shots, leaving just the street. */
+  clear(): void
   /** Team-coloured art for a room, mirrored for red, as a canvas for the interface. */
   art(k: Kind, team: Team): HTMLCanvasElement
 }
@@ -992,6 +994,12 @@ export async function createView(host: HTMLElement): Promise<View> {
     },
     placing(k) { placingKind = k; if (k) view.onHover(null, 0, 0) },
     wake() { reset(); resize() },
+    clear() {
+      for (const m of [rooms, walls, workers, shots] as Map<unknown, { box: Container }>[]) { for (const o of m.values()) o.box.destroy({ children: true }); m.clear() }
+      for (const p of pops) p.t.destroy()
+      pops.length = 0; bits.length = 0; earnAt.clear()
+      last = undefined; first = true; placingKind = null
+    },
     roomAt: (wx, wy) => roomAt(wx, wy),
     focus() {
       if (!last) return

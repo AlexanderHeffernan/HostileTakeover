@@ -329,3 +329,18 @@ test('a tutorial holds the opening bell until it is rung', () => {
   assert.equal(canBuild(g, 'blue', 'firewall', 0, 0), null)
   assert.match(act(newGame(7), 'blue', { k: 'ring' })!, /on its own/)
 })
+
+test('when a lobby falls its whole tower comes down with it, and nothing is left flying', () => {
+  const g = rich(), s = g.sides.red
+  build(g, 'frame', 2, 1, 'red'); build(g, 'recruiting', 0, 1, 'red'); build(g, 'firewall', 0, 1, 'red')
+  g.shots.push({ id: 998, kind: 'drone', team: 'blue', x: 0, y: -500, vx: 0, vy: 0, row: 3 })
+  const lobby = s.rooms.find(o => o.k === 'lobby')!
+  lobby.hp = 1
+  const r = rect('red', lobby)
+  g.shots.push({ id: 999, kind: 'lob', team: 'blue', x: r.x + 10, y: r.y + 10, vx: 0, vy: 0, row: 0 })
+  step(g)
+  assert.equal(g.winner, 'blue')
+  assert.equal(s.rooms.length, 0)
+  assert.equal(s.walls.length, 0)
+  assert.equal(g.shots.length, 0)
+})

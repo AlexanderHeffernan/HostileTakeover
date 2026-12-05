@@ -253,7 +253,15 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
   const foe = g.sides[other(team)]
   if (foe.target === rm.id) foe.target = null
   g.ev.push({ e: 'destroy', team, room: rm.id, k: rm.k, c: rm.c, r: rm.r, fell, fled, payout })
-  if (rm.k === 'lobby') { g.winner = other(team); return }
+  if (rm.k === 'lobby') {
+    // The whole company goes under with it: every room comes down, fixtures with them, and nothing is left in the air.
+    g.winner = other(team)
+    for (const o of [...s.rooms]) { s.rooms.splice(s.rooms.indexOf(o), 1); g.ev.push({ e: 'destroy', team, room: o.id, k: o.k, c: o.c, r: o.r, fell: true, fled: 0, payout: 0 }) }
+    for (const w of s.walls) g.ev.push({ e: 'unbolt', team, k: w.k, r: w.r, c: w.c, burnt: false })
+    s.walls = []
+    g.shots = []
+    return
+  }
   for (let again = true; again;) {
     again = false
     for (const o of [...s.rooms].sort((a, b) => a.r - b.r)) {
