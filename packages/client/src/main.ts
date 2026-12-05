@@ -191,7 +191,7 @@ let tipAt: [number, number] | null = null // world-room tips follow the pointer 
 let roomTip: Hover | null = null
 function showTip(el: Element) { tipFor = el; tipAt = null; roomTip = null; drawTip() }
 function hideTip() { tipFor = null; roomTip = null; $('tip').hidden = true; clearTimeout(tipTimer) }
-// Touch has no hover: a tap opens the tip for a few seconds instead.
+// Touch has no hover: tapping one of your rooms opens its tip for a few seconds instead.
 let tipTimer = 0
 function tapTip(show: () => void) { show(); clearTimeout(tipTimer); tipTimer = window.setTimeout(hideTip, 3500) }
 function drawTip() {
@@ -226,7 +226,18 @@ function tipOn(el: Element, html: () => string) {
   tips.set(el, html)
   el.addEventListener('pointerenter', e => { if ((e as PointerEvent).pointerType === 'mouse') showTip(el) })
   el.addEventListener('pointerleave', e => { if ((e as PointerEvent).pointerType === 'mouse' && tipFor === el) hideTip() })
-  el.addEventListener('pointerup', e => { if ((e as PointerEvent).pointerType !== 'mouse') tapTip(() => showTip(el)) })
+  // Touch: hold to read it, let go to close it. A hold doesn't also count as a tap.
+  let hold = 0, held = false
+  el.addEventListener('pointerdown', e => {
+    if ((e as PointerEvent).pointerType === 'mouse') return
+    held = false
+    clearTimeout(hold)
+    hold = window.setTimeout(() => { held = true; showTip(el) }, 350)
+  })
+  const release = () => { clearTimeout(hold); if (held && tipFor === el) hideTip() }
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, e => { if ((e as PointerEvent).pointerType !== 'mouse') release() })
+  el.addEventListener('click', e => { if (held) { held = false; e.stopImmediatePropagation(); e.preventDefault() } }, true)
+  el.addEventListener('contextmenu', e => e.preventDefault())
 }
 
 // The build bar sits centred down the left, but never up under your company's panel (short screens, landscape phones).

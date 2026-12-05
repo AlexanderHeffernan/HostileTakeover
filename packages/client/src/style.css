@@ -1,7 +1,7 @@
 :root { --ink: #121019; --panel: #1f1c2b; --line: #34304a; --text: #f3efe6; --dim: #a39fb8; --blue: #3d7be0; --red: #e0483d; --good: #7ee05a; --bad: #ff6f61; --gold: #ffd75e;
   --num: 'Press Start 2P', monospace; --body: 'VT323', monospace;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; color: var(--text);
   font: 20px/1.15 var(--body); user-select: none; -webkit-user-select: none; }
 #stage { position: fixed; inset: 0; touch-action: none; }
