@@ -75,7 +75,7 @@ export type Ev =
   | { e: 'miss'; x: number; y: number }
   | { e: 'block'; team: Team; by: number; k: Kind; r: number; shot: ShotKind; x: number; y: number } // team: whose fixture or room stopped it
   | { e: 'unbolt'; team: Team; k: Kind; r: number } // a wall fixture fell with the room behind it
-  | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; lost: number; payout: number }
+  | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; fled: number; payout: number }
   | { e: 'open' }
   | { e: 'unlock'; team: Team; k: Kind }
 export interface Game { t: number; seed: number; next: number; sides: Record<Team, Side>; shots: Shot[]; winner: Team | null; ev: Ev[] }
@@ -229,17 +229,16 @@ export function act(g: Game, team: Team, a: Action): string | null {
   return null
 }
 
-// Losing a room loses the staff working in it, and anything it was holding up falls too. Insurance pays back part of its cost.
+// Staff in a lost room escape to the lobby and wait for a desk; anything it was holding up falls too. Insurance pays back part of its cost.
 function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
   const s = g.sides[team]
-  const lost = working(s).get(rm.id) ?? 0
+  const fled = working(s).get(rm.id) ?? 0
   const payout = Math.floor(rm.paid * INSURANCE)
-  s.staff -= lost
   s.cash += payout
   s.rooms.splice(s.rooms.indexOf(rm), 1)
   const foe = g.sides[other(team)]
   if (foe.target === rm.id) foe.target = null
-  g.ev.push({ e: 'destroy', team, room: rm.id, k: rm.k, c: rm.c, r: rm.r, fell, lost, payout })
+  g.ev.push({ e: 'destroy', team, room: rm.id, k: rm.k, c: rm.c, r: rm.r, fell, fled, payout })
   if (rm.k === 'lobby') { g.winner = other(team); return }
   for (let again = true; again;) {
     again = false

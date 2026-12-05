@@ -131,7 +131,7 @@ function sounds(g: Game) {
     else if (e.e === 'miss') sfx.miss()
     else if (e.e === 'destroy' && !e.fell) sfx.destroy(e.k === 'lobby')
     else if (e.e === 'hire' && e.team === me) sfx.hire()
-    if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.lost ? ` ${e.lost} staff lost.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
+    if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.fled ? ` ${e.fled} staff fled to the lobby.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
     if (e.e === 'open') { sfx.bell(); announce('Market open', 'Attack rooms are in your build bar') }
     if (e.e === 'unlock' && e.team === me) { sfx.unlock(); announce(`New: ${KINDS[e.k].name}`, KINDS[e.k].blurb) }
   }
@@ -221,6 +221,7 @@ tipOn($('staff'), () => {
   const s = side(), d = desks(s), why = notRecruiting(s)
   return `<h3>Staff</h3>
     <p>${Math.min(s.staff, d)} of ${d} desks filled.</p>
+    ${s.staff > d ? `<p class="bad">${s.staff - d} waiting in the lobby. Build Cubicles.</p>` : ''}
     <p class="${why ? 'bad' : 'good'}">${why ?? `Next hire in ${Math.ceil(s.hire)}s.`}</p>`
 })
 tipOn($('rival'), () => `<h3>${NAME[other(me!)]} Corp</h3><p class="dim">Knock out their lobby to win.</p>`)
@@ -383,7 +384,7 @@ function frame() {
     $('cash-r').textContent = `+${rate(income(s))}`
     $('staff-n').textContent = String(s.staff)
     const hrFull = recruiters(s) > 0 && s.staff >= hrRoom(s) && s.staff < desks(s)
-    $('staff-d').textContent = hrFull ? 'HR full!' : `${Math.min(s.staff, desks(s))}/${desks(s)} desks`
+    $('staff-d').textContent = s.staff > desks(s) ? `${s.staff - desks(s)} need desks` : hrFull ? 'HR full!' : `${Math.min(s.staff, desks(s))}/${desks(s)} desks`
     $('staff').classList.toggle('alert', hrFull)
     // Before the opening bell, a countdown; it goes once the market opens.
     const g = game()!, left = Math.ceil(OPEN_AT - g.t)

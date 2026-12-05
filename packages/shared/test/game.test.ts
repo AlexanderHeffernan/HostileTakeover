@@ -65,7 +65,7 @@ test('every room of a kind costs more than the last, so staff are free but space
   assert.equal(price(g, 'blue', 'frame'), KINDS.frame.cost)
 })
 
-test('a destroyed room brings down what it held up, and its staff with it', () => {
+test('a destroyed room brings down what it held up, and its staff escape to work again once there are desks', () => {
   const g = rich()
   const s = g.sides.blue
   build(g, 'frame', 0, 1); build(g, 'recruiting', 2, 1)
@@ -82,7 +82,10 @@ test('a destroyed room brings down what it held up, and its staff with it', () =
   assert.equal(at(s, 0, 2), undefined, 'cubicles lost their only support, so they fell')
   assert.equal(at(s, 0, 3), undefined, 'and the frame on them fell too')
   assert.equal(at(s, 2, 1)!.k, 'recruiting')
-  assert.equal(s.staff, 1, 'the two at the cubicle desks went down with it')
+  assert.equal(s.staff, 3, 'the two at the cubicle desks escaped')
+  assert.equal(income(s), deskRate(0), 'but only the lobby desk is left to work at')
+  build(g, 'frame', 0, 1); build(g, 'cubicles', 0, 2)
+  assert.equal(income(s), deskRate(0) + 2 * deskRate(2), 'rebuilt desks fill straight away')
 })
 
 test('losing the lobby loses the match', () => {
