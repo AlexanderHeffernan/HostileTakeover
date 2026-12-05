@@ -1,12 +1,14 @@
 // Matchmaking and match lifetimes, with no networking in it so it can be tested directly.
-// Opening the game puts you in the one waiting match; the second player to arrive starts it.
+// Quick play puts you in the one open waiting match; the second player to arrive starts it. A private match waits for
+// whoever has its code, and a match against the computer starts at once with the computer as red.
 import { randomBytes } from 'node:crypto'
-import { RECONNECT_SECONDS, TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
-import { act, desks, height, income, KINDS, newGame, step, type Action, type Game, type Kind } from '../../shared/src/game.ts'
+import { CODE_LEN, RECONNECT_SECONDS, TEAMS, type MatchState, type Mode, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
+import { act, desks, height, income, KINDS, newGame, step, TICK, type Action, type Game, type Kind } from '../../shared/src/game.ts'
+import { newBot, think, type Bot } from '../../shared/src/bot.ts'
 
 export interface Conn { send(msg: ServerMsg): void }
 interface Player { token: string; team: Team; conn: Conn | null; leftAt: number }
-interface Match { state: MatchState; players: Map<Team, Player>; log: Log | null }
+interface Match { state: MatchState; players: Map<Team, Player>; log: Log | null; bot?: Bot }
 /** Where a match's record goes: one JSON object per line. */
 export interface Log { line(o: object): void; close(): void }
 const SNAP_TICKS = 200 // a summary of both sides every 10 seconds
@@ -22,8 +24,8 @@ export class Lobby {
   private record: (id: string) => Log | null
   constructor(now: () => number = Date.now, record: (id: string) => Log | null = () => null) { this.now = now; this.record = record }
 
-  /** A browser connects. With a token it gets its old seat back if the match is still on; otherwise it joins the queue. */
-  hello(conn: Conn, token?: string) {
+  /** A browser connects. With a token it gets its old seat back if the match is still on; otherwise it starts or joins one in its mode. */
+  hello(conn: Conn, token?: string, mode: Mode = { k: 'quick' }) {
     this.leave(conn)
     const old = token ? this.seats.get(token) : undefined
     if (old && old.match.state.phase !== 'ended') {
@@ -35,24 +37,33 @@ export class Lobby {
       conn.send({ t: 'welcome', token: token!, team: old.player.team, match: old.match.state })
       return
     }
-    let m = this.waiting
+    let m: Match | undefined
+    if (mode.k === 'join') {
+      m = [...this.matches.values()].find(o => o.state.code === mode.code && o.state.phase === 'waiting')
+      if (!m) { conn.send({ t: 'err', msg: 'No game is waiting with that code.' }); return }
+    } else if (mode.k === 'quick') {
+      m = this.waiting ?? undefined
+    }
     if (!m) {
-      m = { state: { id: id(6), phase: 'waiting', tick: 0, seats: [] }, players: new Map(), log: null }
+      m = { state: { id: id(6), phase: 'waiting', tick: 0, seats: [], mode: mode.k === 'join' ? { k: 'host' } : mode }, players: new Map(), log: null }
+      if (mode.k === 'host') m.state.code = this.code()
+      if (mode.k === 'bot') m.bot = newBot('red', mode.level, randomBytes(4).readUInt32LE() % 2147483646 + 1)
       this.matches.set(m.state.id, m)
-      this.waiting = m
+      if (mode.k === 'quick') this.waiting = m
     }
     const team = TEAMS.find(t => !m.players.has(t))!
     const player: Player = { token: id(18), team, conn, leftAt: 0 }
     m.players.set(team, player)
     this.seats.set(player.token, { match: m, player })
     this.at.set(conn, player.token)
-    if (m.players.size === TEAMS.length) {
+    if (m.players.size + (m.bot ? 1 : 0) === TEAMS.length) {
+      const tutorial = m.state.mode.k === 'bot' && m.state.mode.level === 'tutorial'
       m.state.phase = 'playing'
-      m.state.game = newGame(randomBytes(4).readInt32LE())
-      this.waiting = null
+      m.state.game = newGame(randomBytes(4).readInt32LE(), tutorial)
+      if (this.waiting === m) this.waiting = null
       // The rules are deterministic: the seed plus every order and the tick it landed on replays the match exactly.
       m.log = this.record(m.state.id)
-      m.log?.line({ k: 'start', at: new Date(this.now()).toISOString(), id: m.state.id, seed: m.state.game.seed })
+      m.log?.line({ k: 'start', at: new Date(this.now()).toISOString(), id: m.state.id, seed: m.state.game.seed, tutorial, mode: m.state.mode })
     }
     this.sync(m, player)
     conn.send({ t: 'welcome', token: player.token, team, match: m.state })
@@ -70,7 +81,7 @@ export class Lobby {
     if (m.state.phase === 'waiting') {
       m.players.delete(p.team)
       this.seats.delete(token)
-      if (!m.players.size) { this.matches.delete(m.state.id); this.waiting = null }
+      if (!m.players.size) { this.matches.delete(m.state.id); if (this.waiting === m) this.waiting = null }
     } else if (m.state.phase === 'playing') {
       p.leftAt = this.now()
       if ([...m.players.values()].every(o => !o.conn)) return this.end(m, 'Everyone left.')
@@ -78,12 +89,41 @@ export class Lobby {
     this.sync(m)
   }
 
-  /** After a match ends, a player asks for a new opponent. */
-  requeue(conn: Conn) {
+  /** After a match ends, a player asks for another, in the same mode or a new one. */
+  requeue(conn: Conn, mode?: Mode) {
     const token = this.at.get(conn)
     const m = token && this.seats.get(token)?.match
     if (m && m.state.phase !== 'ended') return // still in a live match
-    this.hello(conn)
+    this.hello(conn, undefined, mode)
+  }
+
+  /** Only a match against the computer pauses: there is nobody else to keep waiting. */
+  pause(conn: Conn, on: boolean) {
+    const m = this.mine(conn)
+    if (!m?.bot || m.state.phase !== 'playing') return
+    m.state.paused = on
+    this.sync(m)
+  }
+
+  /** A player gives up and leaves: the match ends now rather than after the reconnect wait. */
+  quit(conn: Conn) {
+    const token = this.at.get(conn), seat = token ? this.seats.get(token) : undefined
+    if (seat?.match.state.phase === 'playing') {
+      const g = seat.match.state.game!, them = seat.player.team === 'blue' ? 'red' : 'blue'
+      g.winner = them
+      this.end(seat.match, `${seat.player.team === 'blue' ? 'Blue' : 'Red'} walked out.`)
+    }
+    this.leave(conn)
+  }
+
+  private mine(conn: Conn) { const t = this.at.get(conn); return t ? this.seats.get(t)?.match : undefined }
+  /** A join code no waiting match is using: four letters, without ones that are easy to misread. */
+  private code() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+    for (;;) {
+      const c = [...randomBytes(CODE_LEN)].map(b => A[b % A.length]).join('')
+      if (![...this.matches.values()].some(m => m.state.code === c)) return c
+    }
   }
 
   /** A player gives an order in their match. Returns why it was refused, or null. */
@@ -92,6 +132,7 @@ export class Lobby {
     const seat = token ? this.seats.get(token) : undefined
     const g = seat?.match.state.game
     if (!seat || !g || seat.match.state.phase !== 'playing') return 'The match has not started.'
+    if (seat.match.state.paused) return 'The game is paused.'
     const n = g.ev.length, err = act(g, seat.player.team, a)
     seat.match.log?.line({ k: 'act', tick: seat.match.state.tick, t: g.t, team: seat.player.team, a, err, ev: g.ev.slice(n) })
     return err
@@ -100,9 +141,15 @@ export class Lobby {
   /** Advances every live match by one server tick, ends decided matches, and calls off matches whose missing player never came back. */
   step() {
     for (const m of [...this.matches.values()]) {
-      if (m.state.phase !== 'playing') continue
+      if (m.state.phase !== 'playing' || m.state.paused) continue
       m.state.tick++
       const g = m.state.game!
+      // The computer orders like a player, through act, so its orders are logged and replay the same way.
+      const order = m.bot && think(g, m.bot, TICK)
+      if (order) {
+        const n0 = g.ev.length, err = act(g, m.bot!.team, order)
+        m.log?.line({ k: 'act', tick: m.state.tick - 1, t: g.t, team: m.bot!.team, a: order, err, ev: g.ev.slice(n0) })
+      }
       const n = g.ev.length
       step(g)
       if (m.log) {
@@ -138,7 +185,7 @@ export class Lobby {
   }
 
   private sync(m: Match, skip?: Player) {
-    m.state.seats = TEAMS.filter(t => m.players.has(t)).map(t => ({ team: t, connected: !!m.players.get(t)!.conn }))
+    m.state.seats = TEAMS.filter(t => m.players.has(t) || m.bot?.team === t).map(t => ({ team: t, connected: m.bot?.team === t || !!m.players.get(t)!.conn }))
     for (const p of m.players.values()) if (p !== skip) p.conn?.send({ t: 'match', match: m.state })
     if (m.state.game) m.state.game.ev = [] // events go out once, with the next state everyone gets
   }

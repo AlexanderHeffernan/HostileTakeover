@@ -78,8 +78,10 @@ wss.on('connection', (ws: WebSocket) => {
   const conn: Conn = { send: (m: ServerMsg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)) } }
   ws.on('message', raw => {
     const m = parseClient(String(raw))
-    if (m?.t === 'hello') lobby.hello(conn, m.token)
-    else if (m?.t === 'requeue') lobby.requeue(conn)
+    if (m?.t === 'hello') lobby.hello(conn, m.token, m.mode)
+    else if (m?.t === 'requeue') lobby.requeue(conn, m.mode)
+    else if (m?.t === 'pause') lobby.pause(conn, m.on)
+    else if (m?.t === 'quit') lobby.quit(conn)
     else if (m?.t === 'act') { const err = lobby.act(conn, m.a); if (err) conn.send({ t: 'err', msg: err }) }
   })
   ws.on('close', () => lobby.leave(conn))

@@ -56,7 +56,7 @@ for (const file of files) {
 
   // Replay: the seed, then each order after the number of ticks it landed on.
   if (start && end) {
-    const g = newGame(start.seed)
+    const g = newGame(start.seed, !!start.tutorial)
     let ticks = 0
     for (const a of acts) {
       while (ticks < a.tick) { step(g); ticks++ }
