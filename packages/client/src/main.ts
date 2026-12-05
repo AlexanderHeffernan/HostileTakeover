@@ -1,7 +1,7 @@
 import '@fontsource/press-start-2p/400.css'
 import '@fontsource/vt323/400.css'
 import './style.css'
-import { TEAMS, type MatchState, type Mode, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
+import { TEAMS, type Level, type MatchState, type Mode, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
   act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HELD, HR_CAP, hrRoom, income, INSURANCE, jobs, manned, OPEN_AT, open, KINDS, ATTACKS, AFTER_BELL, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
@@ -121,15 +121,17 @@ document.addEventListener('visibilitychange', () => {
   if (ws && ws.readyState > 1) connect()
 })
 
-// The music builds with the match: calm while both sides just build, fun once the market opens with an attack room built (or after
-// 2 minutes), and intense once the fight is properly on: the first room shot down, a lobby hit, or 4 minutes in. It never calms back down.
-let peak = 1
+// The music builds with the match: calm while both sides just build, fun once the market opens and the shooting starts, and
+// intense once it could go either way: a lobby down to 80%, 20 rooms shot down between the two, or 4 minutes after the bell.
+// It never calms back down.
+let peak = 1, wrecked = 0
 function intensity(g: Game) {
-  if (g.t < 1) peak = 1
+  if (g.t < 1) { peak = 1; wrecked = 0 }
+  wrecked += g.ev.filter(e => e.e === 'destroy' && !e.fell).length
   const lobbies = TEAMS.map(t => g.sides[t].rooms.find(r => r.k === 'lobby'))
-  const hurt = lobbies.some(l => l && l.hp < KINDS.lobby.hp) || g.ev.some(e => e.e === 'destroy' && !e.fell)
-  const fired = open(g) && TEAMS.some(t => g.sides[t].rooms.some(r => ATTACKS.includes(r.k)))
-  peak = Math.max(peak, hurt || g.t > 240 ? 3 : fired || g.t > 120 ? 2 : 1)
+  const hurt = lobbies.some(l => !l || l.hp < KINDS.lobby.hp * 0.8) || wrecked >= 20 || (open(g) && g.t > g.bell + 240)
+  const fired = open(g) && (TEAMS.some(t => g.sides[t].rooms.some(r => ATTACKS.includes(r.k))) || g.t > g.bell + 30)
+  peak = Math.max(peak, hurt ? 3 : fired ? 2 : 1)
   return peak
 }
 
@@ -337,9 +339,15 @@ function render() {
     card.hidden = false
     const code = match.code
     card.innerHTML = code
-      ? `<p class="you ${me}">Private match</p><p>Your code is <b class="code">${code}</b></p><p class="dim">Your friend picks Private match, then Join with it.</p><button id="back">Cancel</button>`
+      ? `<p class="you ${me}">Private match</p><p>Your code is <b class="code">${code}</b></p><p class="dim">Send your friend the link, or the code to type in.</p><button id="copy">Copy link</button> <button id="back">Cancel</button>`
       : `<p class="you ${me}">You are ${NAME[me]}</p><p>Waiting for another player<span class="dots"></span></p><button id="back">Cancel</button>`
     $('back').onclick = () => { sfx.click(); leave() }
+    const copy = document.getElementById('copy')
+    if (copy && code) copy.onclick = () => {
+      sfx.click()
+      const url = `${location.origin}/?join=${code}`
+      navigator.clipboard?.writeText(url).then(() => toast('Link copied. Send it to your friend.'), () => toast(url))
+    }
   } else if (match.phase === 'ended') {
     const won = g?.winner === me
     card.hidden = false
@@ -488,6 +496,9 @@ createView($('stage')).then(v => {
   // Coming back to a match in progress (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
   if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { auto = !!sessionStorage.getItem('live'); mode = { k: 'quick' }; connect(); return }
   v.intro().then(() => {
+    // A friend's invite link goes straight into their game.
+    const code = new URLSearchParams(location.search).get('join')?.toUpperCase()
+    if (code && /^[A-Z]{4}$/.test(code)) { history.replaceState(null, '', location.pathname); start({ k: 'join', code }); return }
     $('title').hidden = false
     $('play').focus()
   })
@@ -527,7 +538,7 @@ for (const b of document.querySelectorAll<HTMLElement>('#title [data-go]')) b.ad
     if (!/^[A-Z]{4}$/.test(code)) { toast('Type the 4-letter code first.'); sfx.error(); return }
     return start({ k: 'join', code })
   }
-  start({ k: 'bot', level: go as 'tutorial' | 'easy' | 'normal' | 'hard' })
+  start({ k: 'bot', level: go as Level })
 })
 $('code').addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Enter') document.querySelector<HTMLElement>('[data-go="join"]')!.click() })
 

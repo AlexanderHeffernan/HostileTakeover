@@ -1,8 +1,8 @@
 // Draws a match with PixiJS: sky, skyline, the road and its traffic, both towers, the staff at work, parcels in flight and everything breaking.
 // Art is nearest-neighbour scaled; the camera settles on whole (or, on dense screens, half) zoom levels so pixels stay square.
-import { Application, Container, Graphics, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js'
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
 import { CELL, TEAMS, type Team } from '../../shared/src/protocol.ts'
-import { caffeinated, canBuild, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
+import { caffeinated, canBuild, roomRate, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
 
 declare const __V__: string
 
@@ -240,6 +240,10 @@ export async function createView(host: HTMLElement): Promise<View> {
   const cars: Car[] = []
   const shots = new Map<number, { box: Container; kind: Shot['kind']; x: number; y: number; vx: number; vy: number; at: number; rotor?: [Sprite, Sprite | null] }>()
   const bits: Bit[] = []
+  // Little numbers that float up off the rooms: cash earned at the desks, new hires at reception.
+  const pops: { t: Text; life: number }[] = []
+  const earnAt = new Map<string, number>() // room -> seconds until it next shows what it earned
+  const popLayer = world.addChild(new Container())
   const tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = []
   let last: Game | undefined, me: Team = 'blue', placingKind: Kind | null = null, hover: [number, number] | null = null
   let now = 0, shake = 0, first = true
@@ -256,6 +260,15 @@ export async function createView(host: HTMLElement): Promise<View> {
     // Red's rooms are mirrored so their guns face blue. Recruiting has a sign, so it is only mirrored to undo a mirrored world.
     if (k === 'recruiting' ? flip : team === 'red') { box.scale.x = -1; box.pivot.x = KINDS[k].w * CELL }
     return { box, base, team: tm }
+  }
+
+  /** A number that floats up from a world point and fades: drawn crisp, and turned the right way round in a mirrored world. */
+  function pop(x: number, y: number, text: string, color: number) {
+    const t = popLayer.addChild(new Text({ text, style: { fontFamily: 'Press Start 2P', fontSize: 8, fill: color, stroke: { color: 0x121019, width: 3 } }, textureStyle: { scaleMode: 'nearest' }, resolution: 2 }))
+    t.anchor.set(0.5, 1)
+    t.scale.x = flip ? -1 : 1
+    t.position.set(Math.round(x), Math.round(y))
+    pops.push({ t, life: 1.2 })
   }
 
   function burst(x: number, y: number, n: number, colours: number[], speed: number, up = 0.5, grav = 1, size = 2) {
@@ -354,7 +367,8 @@ export async function createView(host: HTMLElement): Promise<View> {
     }
     for (const [key, w] of want) {
       let v = workers.get(key)
-      if (!v || v.gone) {
+      if (v?.gone) { v.box.destroy({ children: true }); v = undefined } // still fading out: replace it, don't leave it behind
+      if (!v) {
         const box = staffLayer.addChild(new Container())
         const base = box.addChild(new Sprite(staffFrames[0])), team = box.addChild(new Sprite(staffTeamFrames?.[0] ?? Texture.EMPTY))
         base.anchor.set(0.5, 1); team.anchor.set(0.5, 1)
@@ -376,7 +390,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       Object.assign(v, { x0: w.x0, x1: w.x1, desk: w.desk, home: w.y, fast: w.fast, face: w.face })
       if (!v.walkIn) v.y = w.y
     }
-    for (const [key, v] of workers) if (!want.has(key)) v.gone = true
+    for (const [key, v] of workers) if (!want.has(key)) { v.box.destroy({ children: true }); workers.delete(key) }
   }
 
   function stepWorkers(dt: number) {
@@ -397,7 +411,7 @@ export async function createView(host: HTMLElement): Promise<View> {
         walk(46)
         if (Math.abs(d) < 1) { v.walkIn = 2; v.fade = 0; v.x = v.desk; v.tx = v.desk; v.y = v.home }
       } else if (Math.abs(d) >= 1) {
-        walk(28)
+        walk(v.fast ? 46 : 28) // coffee puts a spring in their step
       } else if (v.away > 0) {
         // On a break: stand at the cooler or the coffee machine, sipping.
         v.away -= dt
@@ -534,6 +548,10 @@ export async function createView(host: HTMLElement): Promise<View> {
       } else if (e.e === 'unbolt') {
         const q = wallRect(e.team, e.r, e.c)
         burst(q.x + q.w / 2, q.y + q.h / 2, 14, [0x9a9a9a, 0x6e6e6e, TEAM_TINT[e.team]], 90, 0.4, 1.2, 3)
+      } else if (e.e === 'hire') {
+        // A new hire signs in at reception.
+        const lobby = g.sides[e.team].rooms.find(o => o.k === 'lobby')
+        if (lobby) { const r = rect(e.team, lobby); const x = r.x + (e.team === 'blue' ? 146 : r.w - 146); pop(x, r.y + 18, '+1 staff', e.team === 'blue' ? 0x9cc2ff : 0xffa49c); burst(x, r.y + 30, 10, [0xffd75e, 0xffffff], 40, 0.8, 0.4) }
       } else if (e.e === 'destroy') {
         const r = rect(e.team, { id: 0, k: e.k, c: e.c, r: e.r, hp: 0, cd: 0, paid: 0 })
         for (let i = 0; i < KINDS[e.k].w * 3; i++) burst(r.x + Math.random() * r.w, r.y + Math.random() * r.h, 12, [0x9a9a9a, 0x6e6e6e, 0xf2e8d5, TEAM_TINT[e.team], 0xffffff], 140, 0.5, 1.2, 3)
@@ -555,7 +573,7 @@ export async function createView(host: HTMLElement): Promise<View> {
         const f = Math.floor(now * 16) % 2
         v.rotor[0].texture = droneFrames[f]
         if (v.rotor[1] && droneTeamFrames) v.rotor[1].texture = droneTeamFrames[f]
-        v.box.scale.x = v.vx < -1 ? -1 : v.vx > 1 ? 1 : v.box.scale.x
+        v.box.scale.x = v.vx < -8 ? -1 : v.vx > 8 ? 1 : v.box.scale.x
       }
     }
     for (const v of walls.values()) {
@@ -595,6 +613,29 @@ export async function createView(host: HTMLElement): Promise<View> {
         const r = rect(v.t, v.rm), w = r.w - 16
         marks.rect(r.x + 8, r.y + 3, w, 3).fill(0x1d1b22).rect(r.x + 8, r.y + 3, Math.max(1, Math.round(w * v.rm.hp / max)), 3).fill(v.rm.hp < max * 0.35 ? 0xe0483d : 0x7ed957)
       }
+    }
+    // Working rooms breathe: a soft warm pulse while staff are at the desks, twice as quick and golden next to coffee.
+    // Every few seconds each shows what it has earned since.
+    if (last) for (const team of TEAMS) {
+      const s = last.sides[team], w = working(s)
+      for (const rm of s.rooms) {
+        const n = w.get(rm.id) ?? 0
+        if (!n || !KINDS[rm.k].desks) continue
+        const fast = caffeinated(s, rm), r = rect(team, rm), key = place(team, rm)
+        const a = 0.05 + 0.05 * Math.sin(now * (fast ? 6 : 3) + rm.c + rm.r)
+        marks.rect(r.x + 2, r.y + 2, r.w - 4, r.h - 4 - SLAB).fill({ color: fast ? 0xffd75e : 0xfff2c8, alpha: a })
+        const every = fast ? 2 : 3
+        const left = (earnAt.get(key) ?? every * (0.3 + Math.random() * 0.7)) - dt
+        if (left <= 0) { pop(r.x + r.w / 2, r.y + 14, `+$${Math.round(n * roomRate(s, rm) * every)}`, 0x7ee05a); earnAt.set(key, every) }
+        else earnAt.set(key, left)
+      }
+    }
+    for (let i = pops.length - 1; i >= 0; i--) {
+      const p = pops[i]
+      p.life -= dt
+      if (p.life <= 0) { p.t.destroy(); pops.splice(i, 1); continue }
+      p.t.y -= dt * 14
+      p.t.alpha = Math.min(1, p.life * 2)
     }
     // The rival room your mailrooms are focused on wears a pulsing crosshair.
     const tgt = last?.sides[TEAMS.find(t => t !== me)!].rooms.find(o => o.id === last!.sides[me].target)
@@ -894,7 +935,10 @@ export async function createView(host: HTMLElement): Promise<View> {
     const dy = e.deltaY || e.deltaX
     if (e.timeStamp - lastWheel > 250) padGesture = false
     lastWheel = e.timeStamp
-    if (!e.ctrlKey && !e.shiftKey && e.deltaMode === 0 && e.deltaX !== 0) padGesture = true
+    // A trackpad also gives itself away on its very first event in Chrome and Safari: wheelDeltaY is 3x deltaY there, not a
+    // multiple of a mouse notch (120). So a scroll that starts straight up or down pans instead of nudging the zoom.
+    const wd = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
+    if (!e.ctrlKey && !e.shiftKey && e.deltaMode === 0 && (e.deltaX !== 0 || (wd !== undefined && wd !== 0 && wd % 120 !== 0))) padGesture = true
     const pad = !e.ctrlKey && padGesture
     if (pad) { anim = undefined; cam.x -= e.deltaX * dpr; cam.y -= e.deltaY * dpr; clampPan(); return }
     const notch = !e.ctrlKey && (e.deltaMode !== 0 || Math.abs(dy) >= 50)
