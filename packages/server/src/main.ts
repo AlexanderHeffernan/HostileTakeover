@@ -29,7 +29,9 @@ function record(id: string): Log | null {
 }
 const stats = new Stats(), changelog = new Changelog(), visitors = new Visitors(), updated = lastUpdate()
 const lobby = new Lobby(Date.now, record, winner => { if (winner) stats.bankrupt() })
-let sockets = 0
+// Everyone connected to play, by visitor id (or by socket when a client sends none), with how many tabs each has open.
+const players = new Map<string | WebSocket, number>()
+const online = () => new Set<string | WebSocket>([...visitors.ids(), ...players.keys()]).size
 let tick = 0
 setInterval(() => {
   lobby.step()
@@ -59,10 +61,10 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/health') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}')
     const api = (o: object) => res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(o))
     if (url.pathname === '/api/status') {
-      // Online: people on the title screen (they ping with an id) plus everyone connected to play.
+      // Online: people on the title screen (they ping with an id) and everyone connected to play, each counted once.
       const id = url.searchParams.get('id')
       if (id) visitors.ping(id)
-      return api({ online: visitors.count() + sockets, ...lobby.status(), bankrupted: stats.bankrupted, lastUpdate: updated })
+      return api({ online: online(), ...lobby.status(), bankrupted: stats.bankrupted, lastUpdate: updated })
     }
     if (url.pathname === '/api/changelog') return api({ entries: changelog.entries })
     let file = normalize(join(STATIC, url.pathname === '/' ? 'index.html' : url.pathname))
@@ -85,9 +87,10 @@ const server = createServer(async (req, res) => {
 
 // ---------- WebSocket: one per browser tab ----------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 })
-wss.on('connection', (ws: WebSocket) => {
-  sockets++
-  ws.on('close', () => sockets--)
+wss.on('connection', (ws: WebSocket, req) => {
+  const id = new URL(req.url ?? '', 'http://x').searchParams.get('id')?.slice(0, 40) || ws
+  players.set(id, (players.get(id) ?? 0) + 1)
+  ws.on('close', () => { const n = players.get(id)! - 1; if (n) players.set(id, n); else players.delete(id) })
   const conn: Conn = { send: (m: ServerMsg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)) } }
   ws.on('message', raw => {
     const m = parseClient(String(raw))

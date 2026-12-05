@@ -57,9 +57,9 @@ export class Changelog {
 export class Visitors {
   private seen = new Map<string, number>()
   ping(id: string) { if (id.length <= 40) this.seen.set(id, Date.now()) }
-  count() {
+  ids() {
     const cut = Date.now() - 15_000
     for (const [id, t] of this.seen) if (t < cut) this.seen.delete(id)
-    return this.seen.size
+    return [...this.seen.keys()]
   }
 }

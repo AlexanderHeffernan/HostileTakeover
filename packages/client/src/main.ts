@@ -10,6 +10,9 @@ import { createView, type Hover, type View } from './view.ts'
 import { isMuted, musicPhase, setMuted, sfx, street } from './sound.ts'
 import { CELL } from '../../shared/src/protocol.ts'
 
+// Who this tab is, so the server counts it once whether it is on the title screen, waiting, or playing.
+const visitor = Math.random().toString(36).slice(2, 12)
+
 declare const __V__: string
 const $ = (id: string) => document.getElementById(id)!
 const NAME: Record<Team, string> = { blue: 'Blue', red: 'Red' }
@@ -42,7 +45,7 @@ let auto = false // joined by itself after a refresh mid-match, not by pressing 
 let mode: Mode | undefined // what the player picked on the title card
 let joining = false // waiting to hear whether a join code was good
 function connect() {
-  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?id=${visitor}`)
   ws = sock
   sock.onopen = () => { retry = 0; sock.send(JSON.stringify({ t: 'hello', token: sessionStorage.getItem('seat') ?? undefined, mode })) }
   sock.onmessage = e => {
@@ -544,7 +547,6 @@ for (const b of document.querySelectorAll<HTMLElement>('#title [data-go]')) b.ad
 $('code').addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Enter') document.querySelector<HTMLElement>('[data-go="join"]')!.click() })
 
 // ---------- the title card's vital signs: who is online, whether someone is waiting, how many companies have gone under ----------
-const visitor = Math.random().toString(36).slice(2, 12)
 let status: { online: number; waiting: number; playing: number; bankrupted: number; lastUpdate: string | null } | undefined
 async function poll() {
   if (!$('title').hidden || match?.phase === 'waiting') {
