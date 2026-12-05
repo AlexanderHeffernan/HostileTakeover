@@ -22,7 +22,15 @@ export class Lobby {
   private waiting: Match | null = null
   private now: () => number
   private record: (id: string) => Log | null
-  constructor(now: () => number = Date.now, record: (id: string) => Log | null = () => null) { this.now = now; this.record = record }
+  private onEnd: (winner: Team | null) => void
+  constructor(now: () => number = Date.now, record: (id: string) => Log | null = () => null, onEnd: (winner: Team | null) => void = () => {}) { this.now = now; this.record = record; this.onEnd = onEnd }
+
+  /** For the title screen: whether someone is waiting in quick play, and how many people are in a match right now. */
+  status() {
+    let playing = 0
+    for (const m of this.matches.values()) if (m.state.phase === 'playing') for (const p of m.players.values()) if (p.conn) playing++
+    return { waiting: this.waiting ? this.waiting.players.size : 0, playing }
+  }
 
   /** A browser connects. With a token it gets its old seat back if the match is still on; otherwise it starts or joins one in its mode. */
   hello(conn: Conn, token?: string, mode: Mode = { k: 'quick' }) {
@@ -176,6 +184,7 @@ export class Lobby {
     m.state.ended = why
     const g = m.state.game
     m.log?.line({ k: 'end', tick: m.state.tick, t: g?.t, winner: g?.winner ?? null, why, sides: g && summary(g) })
+    if (g) this.onEnd(g.winner)
     m.log?.close()
     m.log = null
     this.sync(m)

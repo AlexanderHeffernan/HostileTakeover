@@ -9,6 +9,7 @@ import { extname, join, normalize } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { parseClient, TICK_HZ, type ServerMsg } from '../../shared/src/protocol.ts'
 import { Lobby, type Conn, type Log } from './lobby.ts'
+import { Changelog, lastUpdate, Stats, Visitors } from './meta.ts'
 
 const PORT = Number(process.env.PORT ?? 8090)
 const STATIC = process.env.STATIC_DIR ?? new URL('../../client/dist/', import.meta.url).pathname
@@ -26,7 +27,9 @@ function record(id: string): Log | null {
     return null
   }
 }
-const lobby = new Lobby(Date.now, record)
+const stats = new Stats(), changelog = new Changelog(), visitors = new Visitors(), updated = lastUpdate()
+const lobby = new Lobby(Date.now, record, winner => { if (winner) stats.bankrupt() })
+let sockets = 0
 let tick = 0
 setInterval(() => {
   lobby.step()
@@ -54,6 +57,14 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x')
   try {
     if (url.pathname === '/health') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}')
+    const api = (o: object) => res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(o))
+    if (url.pathname === '/api/status') {
+      // Online: people on the title screen (they ping with an id) plus everyone connected to play.
+      const id = url.searchParams.get('id')
+      if (id) visitors.ping(id)
+      return api({ online: visitors.count() + sockets, ...lobby.status(), bankrupted: stats.bankrupted, lastUpdate: updated })
+    }
+    if (url.pathname === '/api/changelog') return api({ entries: changelog.entries })
     let file = normalize(join(STATIC, url.pathname === '/' ? 'index.html' : url.pathname))
     if (!file.startsWith(STATIC)) return res.writeHead(404).end()
     let f = await asset(file)
@@ -75,6 +86,8 @@ const server = createServer(async (req, res) => {
 // ---------- WebSocket: one per browser tab ----------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 })
 wss.on('connection', (ws: WebSocket) => {
+  sockets++
+  ws.on('close', () => sockets--)
   const conn: Conn = { send: (m: ServerMsg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)) } }
   ws.on('message', raw => {
     const m = parseClient(String(raw))

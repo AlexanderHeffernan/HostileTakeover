@@ -341,7 +341,7 @@ function render() {
     const code = match.code
     card.innerHTML = code
       ? `<p class="you ${me}">Private match</p><p>Your code is <b class="code">${code}</b></p><p class="dim">Send your friend the link, or the code to type in.</p><button id="copy">Copy link</button> <button id="back">Cancel</button>`
-      : `<p class="you ${me}">You are ${NAME[me]}</p><p>Waiting for another player<span class="dots"></span></p><button id="back">Cancel</button>`
+      : `<p class="you ${me}">You are ${NAME[me]}</p><p>Waiting for a rival<span class="dots"></span></p><p class="dim" id="wait-online"></p><button id="back">Cancel</button>`
     $('back').onclick = () => { sfx.click(); leave() }
     const copy = document.getElementById('copy')
     if (copy && code) copy.onclick = () => {
@@ -542,6 +542,56 @@ for (const b of document.querySelectorAll<HTMLElement>('#title [data-go]')) b.ad
   start({ k: 'bot', level: go as Level })
 })
 $('code').addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Enter') document.querySelector<HTMLElement>('[data-go="join"]')!.click() })
+
+// ---------- the title card's vital signs: who is online, whether someone is waiting, how many companies have gone under ----------
+const visitor = Math.random().toString(36).slice(2, 12)
+let status: { online: number; waiting: number; playing: number; bankrupted: number; lastUpdate: string | null } | undefined
+async function poll() {
+  if (!$('title').hidden || match?.phase === 'waiting') {
+    try { status = await (await fetch(`/api/status?id=${visitor}`)).json() } catch { /* offline: keep the last numbers */ }
+    showStatus()
+  }
+  setTimeout(poll, 4000)
+}
+function showStatus() {
+  $('meta').hidden = $('title').hidden
+  if (!status) return
+  const d = status.lastUpdate ? new Date(status.lastUpdate) : null
+  $('m-update').textContent = d ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '--'
+  $('m-bankrupt').textContent = status.bankrupted.toLocaleString()
+  $('m-online').textContent = String(status.online)
+  const wait = document.getElementById('wait-online')
+  if (wait) wait.textContent = status.playing ? `${status.online} online · ${status.playing} in a match now` : `${status.online} online`
+  // Someone already waiting: Quick match lights up, because pressing it starts a game straight away.
+  const others = Math.max(0, status.online - 1)
+  $('quick').classList.toggle('hot', status.waiting > 0)
+  $('quick-sub').textContent = status.waiting > 0 ? `${status.waiting === 1 ? 'A rival is' : 'Rivals are'} waiting. Jump in!`
+    : others ? `${others} other ${others === 1 ? 'player' : 'players'} online` : ''
+}
+new MutationObserver(() => { showStatus(); if (!$('title').hidden) void fetch(`/api/status?id=${visitor}`).then(r => r.json()).then(s => { status = s; showStatus() }, () => {}) })
+  .observe($('title'), { attributes: true, attributeFilter: ['hidden'] })
+void poll()
+$('changelog-btn').addEventListener('click', async () => {
+  sfx.click()
+  $('changelog').hidden = false
+  const list = $('changes')
+  list.innerHTML = '<li class="dim">Loading…</li>'
+  try {
+    const { entries } = (await (await fetch('/api/changelog')).json()) as { entries: { message: string; url: string; date: string | null }[] }
+    list.replaceChildren(...entries.map(c => {
+      const li = document.createElement('li'), a = li.appendChild(document.createElement('a'))
+      a.href = c.url; a.target = '_blank'; a.rel = 'noreferrer'
+      a.append(c.message)
+      const t = a.appendChild(document.createElement('time'))
+      t.textContent = c.date ? new Date(c.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''
+      return li
+    }))
+    if (!entries.length) list.innerHTML = '<li class="dim">No changes to show.</li>'
+  } catch { list.innerHTML = '<li class="dim">Couldn\'t load the change log.</li>' }
+})
+const closeLog = () => { $('changelog').hidden = true }
+$('changelog-close').addEventListener('click', () => { sfx.click(); closeLog() })
+$('changelog').addEventListener('click', e => { if (e.target === $('changelog')) closeLog() })
 
 // ---------- the pause menu: against the computer it stops the clock; online the match carries on ----------
 let pauseOpen = false

@@ -6,3 +6,4 @@ dist/
 !.env.example
 .amp/
 logs/
+data/
