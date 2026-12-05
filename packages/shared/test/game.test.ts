@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, at, BAILOUT, LOB, mount, wallRect, colX, caffeinated, canBuild, COFFEE, deskRate, GROWTH, HR_CAP, income, INSURANCE, KINDS, notRecruiting, OPEN_AT, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
+import { act, at, cost, BAILOUT, LOB, mount, wallRect, colX, caffeinated, canBuild, COFFEE, deskRate, GROWTH, HR_CAP, income, INSURANCE, KINDS, notRecruiting, OPEN_AT, price, RECRUIT, newGame, rect, step, type Game, type Kind } from '../src/game.ts'
 
 // A match past the opening bell with cash to burn and every tier unlocked.
 const rich = () => { const g = newGame(7); g.t = OPEN_AT; for (const t of ['blue', 'red'] as const) { g.sides[t].cash = 1e6; g.sides[t].unlocked = ['copycenter', 'mailroom', 'serverfarm', 'controlroom'] } return g }
@@ -157,7 +157,7 @@ test('a firewall bolts to the room on its floor closest to the rival, one per fl
   assert.equal(wallRect('blue', 1, mount(s, 'blue', 1)).x, colX('blue', 1), 'outside column 0, with columns 1 and 2 still free to build')
   build(g, 'frame', 2, 1)
   assert.equal(wallRect('blue', 1, mount(s, 'blue', 1)).x, colX('blue', 3), 'and it moves out as the floor grows')
-  assert.match(canBuild(g, 'blue', 'serverfarm', 2, 1)!, /already/)
+  assert.match(canBuild(g, 'blue', 'firewall', 2, 1)!, /full strength/) // one per floor: a second is only a top-up
   const rm = at(s, 2, 1)!
   rm.hp = 1
   const r = rect('blue', rm)
@@ -343,4 +343,37 @@ test('when a lobby falls its whole tower comes down with it, and nothing is left
   assert.equal(s.rooms.length, 0)
   assert.equal(s.walls.length, 0)
   assert.equal(g.shots.length, 0)
+})
+
+test('building over your own rooms replaces them, and frames fill any cells the new room leaves, so nothing above falls', () => {
+  const g = rich(), s = g.sides.blue
+  build(g, 'cubicles', 0, 1); build(g, 'recruiting', 2, 1)
+  build(g, 'frame', 0, 2); build(g, 'frame', 1, 2); build(g, 'frame', 2, 2)
+  const cash = s.cash, paid = price(g, 'blue', 'coffee')
+  build(g, 'coffee', 1, 1) // over the right half of the cubicles
+  assert.deepEqual(s.rooms.filter(o => o.r === 1).map(o => [o.k, o.c]).sort(), [['coffee', 1], ['frame', 0], ['recruiting', 2]])
+  assert.equal(s.cash, cash - paid, "paid the coffee room's price, nothing back for what it replaced")
+  assert.equal(s.rooms.filter(o => o.r === 2).length, 3, 'the floor above still stands')
+  run(g, 1)
+  assert.equal(s.rooms.filter(o => o.r === 2).length, 3)
+  build(g, 'cubicles', 1, 1) // a clean swap over two 1-wide rooms
+  assert.deepEqual(s.rooms.filter(o => o.r === 1).map(o => [o.k, o.c]).sort(), [['cubicles', 1], ['frame', 0]])
+  assert.match(canBuild(g, 'blue', 'cubicles', 1, 1)!, /already a Cubicles/)
+  assert.equal(canBuild(g, 'blue', 'cubicles', 0, 1), null, 'shifting it over is a replace too')
+})
+
+test('a damaged firewall is topped up for the damage only; another kind of fixture replaces it at full price', () => {
+  const g = rich(), s = g.sides.blue
+  build(g, 'frame', 2, 1)
+  build(g, 'firewall', 2, 1)
+  const w = s.walls[0], full = price(g, 'blue', 'firewall') / GROWTH.firewall // what that one firewall cost
+  w.hp = KINDS.firewall.hp * 0.4
+  assert.equal(cost(g, 'blue', 'firewall', 2, 1), Math.ceil(full * 0.6))
+  const cash = s.cash
+  build(g, 'firewall', 2, 1)
+  assert.equal(s.cash, cash - Math.ceil(full * 0.6))
+  assert.equal(s.walls.length, 1)
+  assert.equal(s.walls[0].hp, KINDS.firewall.hp)
+  build(g, 'serverfarm', 2, 1)
+  assert.deepEqual(s.walls.map(o => o.k), ['serverfarm'])
 })

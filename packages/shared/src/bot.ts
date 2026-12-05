@@ -1,7 +1,7 @@
 // The computer opponent. Each think looks at the match like a player would and gives at most one order.
 // It uses its own random numbers, never the match's, so its orders are logged and replayed like a person's.
 import type { Level, Team } from './protocol.ts'
-import { ATTACKS, canBuild, height, income, other, hrRoom, jobs, KINDS, locked, mount, open, price, TOWER_W, type Action, type Game, type Kind } from './game.ts'
+import { ATTACKS, canBuild, replaces, height, income, other, hrRoom, jobs, KINDS, locked, mount, open, price, TOWER_W, type Action, type Game, type Kind } from './game.ts'
 
 
 /** How each level plays: seconds between orders, how much of its staff it puts on attack and defence, how high it builds, and whether it aims. */
@@ -81,11 +81,12 @@ const tier = (s: Game['sides'][Team], up: Kind, base: Kind) => (locked(s, up) ? 
 function spot(g: Game, team: Team, k: Kind, maxFloors: number): [number, number] | null {
   const s = g.sides[team]
   if (KINDS[k].wall) {
-    for (let r = 0; r < height(s); r++) if (mount(s, team, r) >= 0 && !canBuild(g, team, k, 0, r)) return [0, r]
+    for (let r = 0; r < height(s); r++) if (mount(s, team, r) >= 0 && !s.walls.some(o => o.r === r) && !canBuild(g, team, k, 0, r)) return [0, r]
     return null
   }
   const w = KINDS[k].w, facing = team === 'blue' ? TOWER_W - w : 0
   const cols = [...Array(TOWER_W - w + 1).keys()].sort((a, b) => (ATTACKS.includes(k) ? Math.abs(a - facing) - Math.abs(b - facing) : Math.abs(b - facing) - Math.abs(a - facing)))
-  for (let r = 1; r <= Math.min(height(s), maxFloors); r++) for (const c of cols) if (!canBuild(g, team, k, c, r)) return [c, r]
+  // Only empty spots: the computer never knocks down its own rooms.
+  for (let r = 1; r <= Math.min(height(s), maxFloors); r++) for (const c of cols) if (!replaces(s, k, c, r).gone.length && !canBuild(g, team, k, c, r)) return [c, r]
   return null
 }

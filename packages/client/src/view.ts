@@ -2,7 +2,7 @@
 // Art is nearest-neighbour scaled; the camera settles on whole (or, on dense screens, half) zoom levels so pixels stay square.
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
 import { CELL, TEAMS, type Team } from '../../shared/src/protocol.ts'
-import { caffeinated, canBuild, manned, notRecruiting, roomRate, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
+import { caffeinated, canBuild, cost, replaces, manned, notRecruiting, roomRate, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
 
 declare const __V__: string
 
@@ -246,6 +246,17 @@ export async function createView(host: HTMLElement): Promise<View> {
   const pops: { t: Text; life: number }[] = []
   const earnAt = new Map<string, number>() // room -> seconds until it next shows what it earned
   const popLayer = world.addChild(new Container())
+  // Over the ghost when placing would replace something: what goes, or what a top-up costs.
+  const ghostLabel = popLayer.addChild(new Text({ text: '', style: { fontFamily: 'Press Start 2P', fontSize: 8, fill: 0xffe48a, stroke: { color: 0x121019, width: 3 } }, textureStyle: { scaleMode: 'nearest' }, resolution: 2 }))
+  ghostLabel.anchor.set(0.5, 1)
+  ghostLabel.visible = false
+  function label(text: string | null, x: number, y: number) {
+    ghostLabel.visible = !!text
+    if (!text) return
+    ghostLabel.text = text
+    ghostLabel.scale.x = flip ? -1 : 1
+    ghostLabel.position.set(Math.round(x), Math.round(y - 3))
+  }
   const tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = []
   let last: Game | undefined, me: Team = 'blue', placingKind: Kind | null = null, hover: [number, number] | null = null
   let now = 0, shake = 0, first = true
@@ -674,12 +685,16 @@ export async function createView(host: HTMLElement): Promise<View> {
     // Placing: every free spot is outlined; the one under the pointer shows the room itself.
     spots.clear()
     ghost.visible = false
+    ghostLabel.visible = false
     if (placingKind && last && KINDS[placingKind].wall) {
       const s = last.sides[me], top = Math.max(...s.rooms.map(o => o.r))
       for (let r = 0; r <= top; r++) {
         if (canBuild({ ...last, sides: { ...last.sides, [me]: { ...s, cash: 1e9 } } }, me, placingKind, face(me), r)) continue
-        const q = wallRect(me, r, mount(s, me, r))
-        spots.rect(q.x + 2, q.y + 2, q.w - 4, q.h - 4).fill({ color: 0xffffff, alpha: 0.12 }).stroke({ width: 1, color: 0xffffff, alpha: 0.7 })
+        // Open floors in white; a worn fixture of this kind, ready to top up, in gold. Other fixtures can be replaced but aren't flagged.
+        const old = s.walls.find(o => o.r === r)
+        if (old && old.k !== placingKind) continue
+        const q = wallRect(me, r, mount(s, me, r)), c = old ? 0xffe48a : 0xffffff
+        spots.rect(q.x + 2, q.y + 2, q.w - 4, q.h - 4).fill({ color: c, alpha: 0.12 }).stroke({ width: 1, color: c, alpha: 0.7 })
       }
       if (hover) {
         const [c, r] = view.wallSpot(hover[0], hover[1])
@@ -694,12 +709,15 @@ export async function createView(host: HTMLElement): Promise<View> {
           ghost.position.set(q.x, q.y)
           ghost.visible = true
           marks.rect(q.x, q.y, q.w, q.h).stroke({ width: 2, color: ok ? 0x7ed957 : 0xe0483d })
+          const old = ok ? replaces(last.sides[me], placingKind, c, r).wall : undefined
+          label(!old ? null : old.k === placingKind ? `Refill $${cost(last, me, placingKind, c, r)}` : `Replace ${KINDS[old.k].name}`, q.x + q.w / 2, q.y)
         }
       }
     } else if (placingKind && last) {
       const w = KINDS[placingKind].w
       const top = Math.max(...last.sides[me].rooms.map(o => o.r)) + 1
       for (let r = 1; r <= top; r++) for (let c = 0; c + w <= TOWER_W; c++) {
+        if (replaces(last.sides[me], placingKind, c, r).gone.length) continue // building over rooms works, but only open spots are lit
         if (canBuild({ ...last, sides: { ...last.sides, [me]: { ...last.sides[me], cash: 1e9 } } }, me, placingKind, c, r)) continue
         const x = (TOWER_COL[me] + c) * CELL, y = -(r + 1) * CELL
         spots.rect(x + 2, y + 2, w * CELL - 4, CELL - 4).fill({ color: 0xffffff, alpha: 0.12 }).stroke({ width: 1, color: 0xffffff, alpha: 0.7 })
@@ -718,6 +736,11 @@ export async function createView(host: HTMLElement): Promise<View> {
           ghost.position.set((TOWER_COL[me] + c) * CELL, -(r + 1) * CELL)
           ghost.visible = true
           marks.rect((TOWER_COL[me] + c) * CELL, -(r + 1) * CELL, w * CELL, CELL).stroke({ width: 2, color: ok ? 0x7ed957 : 0xe0483d })
+          // Over your own rooms it's a replacement: say what goes, and mark cells left over, which become steel frames.
+          const { gone, fill } = ok ? replaces(last.sides[me], placingKind, c, r) : { gone: [], fill: [] }
+          const names = [...new Set(gone.map(o => KINDS[o.k].name))]
+          label(gone.length ? `Replace ${names.join(' + ')}` : null, (TOWER_COL[me] + c + w / 2) * CELL, -(r + 1) * CELL)
+          for (const i of fill) marks.rect((TOWER_COL[me] + i) * CELL + 2, -(r + 1) * CELL + 2, CELL - 4, CELL - 4).stroke({ width: 1, color: 0xffe48a, alpha: 0.8 })
           // A coffee room perks up every desk room it touches: show that block, and which rooms it would reach.
           if (placingKind === 'coffee') {
             const x0 = Math.max(0, c - 1), x1 = Math.min(TOWER_W, c + 2)

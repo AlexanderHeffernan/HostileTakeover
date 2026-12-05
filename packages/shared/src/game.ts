@@ -163,6 +163,20 @@ export function price(g: Game, team: Team, k: Kind) {
   const s = g.sides[team]
   return Math.round(KINDS[k].cost * GROWTH[k] ** [...s.rooms, ...s.walls].filter(o => o.k === k).length * (bailedOut(g, team) ? 1 - BAILOUT.off : 1))
 }
+/** What building k at (c, r) knocks out: the rooms under its footprint, and their cells outside it, which become steel frames
+ * so whatever they held up keeps standing. A wall fixture replaces the fixture already on its floor. */
+export function replaces(s: Side, k: Kind, c: number, r: number) {
+  if (KINDS[k].wall) return { gone: [] as Room[], fill: [] as number[], wall: s.walls.find(o => o.r === r) }
+  const w = KINDS[k].w, gone = s.rooms.filter(o => o.r === r && o.c < c + w && o.c + KINDS[o.k].w > c), fill: number[] = []
+  for (const o of gone) for (let i = o.c; i < o.c + KINDS[o.k].w; i++) if (i < c || i >= c + w) fill.push(i)
+  return { gone, fill, wall: undefined }
+}
+/** What building k at (c, r) costs: a fixture of the same kind is only topped up, paying for the damage it has taken. */
+export function cost(g: Game, team: Team, k: Kind, c: number, r: number) {
+  const old = replaces(g.sides[team], k, c, r).wall
+  if (old?.k === k) return Math.max(1, Math.ceil((price(g, team, k) / GROWTH[k]) * (1 - old.hp / KINDS[k].hp)))
+  return price(g, team, k)
+}
 /** How many staff your recruiting rooms can look after: the receptionist, plus HR_CAP per room. */
 export const hrRoom = (s: Side) => 1 + HR_CAP * recruiters(s)
 export const open = (g: Game) => g.t >= g.bell
@@ -194,12 +208,14 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
   if (lock) return `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).`
   if (info.wall) {
     if (!Number.isInteger(r) || r < 0 || mount(s, team, r) < 0) return 'Bolt it to one of your floors.'
-    if (s.walls.some(w => w.r === r)) return 'That floor already has a fixture.'
-    if (s.cash < price(g, team, k)) return 'Not enough cash.'
+    const old = s.walls.find(w => w.r === r)
+    if (old?.k === k && old.hp >= info.hp) return `That ${info.name} is already at full strength.`
+    if (s.cash < cost(g, team, k, c, r)) return 'Not enough cash.'
     return null
   }
   if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c + info.w > TOWER_W || r < 1) return 'Build inside your tower.'
-  for (let i = 0; i < info.w; i++) if (at(s, c + i, r)) return 'Something is already there.'
+  const { gone } = replaces(s, k, c, r)
+  if (gone.length === 1 && gone[0].k === k && gone[0].c === c) return `That's already a ${info.name}.`
   if (!stands(s, c, r, info.w)) return info.w === 3 ? 'Needs support under at least 2 cells.' : 'Needs support under it.'
   if (s.cash < price(g, team, k)) return 'Not enough cash.'
   return null
@@ -222,8 +238,14 @@ export function act(g: Game, team: Team, a: Action): string | null {
   }
   const no = canBuild(g, team, a.what, a.c, a.r)
   if (no) return no
-  const paid = price(g, team, a.what)
+  const paid = cost(g, team, a.what, a.c, a.r), { gone, fill, wall } = replaces(s, a.what, a.c, a.r)
   s.cash -= paid
+  if (wall?.k === a.what) { wall.hp = KINDS[a.what].hp; g.ev.push({ e: 'build', team, room: wall.id }); return null }
+  if (wall) s.walls.splice(s.walls.indexOf(wall), 1)
+  // Replaced rooms just go: no insurance, no rubble. Their staff carry on wherever there's a desk.
+  const foe = g.sides[other(team)]
+  for (const o of gone) { s.rooms.splice(s.rooms.indexOf(o), 1); if (foe.target === o.id) foe.target = null }
+  for (const i of fill) s.rooms.push({ id: g.next++, k: 'frame', c: i, r: a.r, hp: KINDS.frame.hp, cd: 0, paid: 0 })
   if (KINDS[a.what].wall) {
     const w: Wall = { id: g.next++, k: a.what, r: a.r, c: mount(s, team, a.r), hp: KINDS[a.what].hp }
     s.walls.push(w)
