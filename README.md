@@ -68,12 +68,43 @@ Add `?debug` to the URL to expose the match and camera on `window.__g` and `wind
 
 Hover any button, card or room for what it does and what it costs.
 
+## Host With Docker
+
+Every push to `main` builds an ARM64 and AMD64 image and publishes it to `ghcr.io/alexanderheffernan/hostiletakeover`. The Compose service carries a Watchtower label, so a host running Watchtower picks up each new image on its own.
+
+```sh
+docker compose up -d
+```
+
+To build and run your own image instead:
+
+```sh
+docker build --build-arg LAST_UPDATE="$(git log -1 --format=%cI)" -t hostile-takeover:latest .
+HOSTILE_TAKEOVER_IMAGE=hostile-takeover:latest docker compose up -d
+```
+
+The service binds to `127.0.0.1:3012` by default and keeps its data (match logs and the bankrupted count) in the `hostile-takeover-data` volume. Override the host port with `HOST_PORT`.
+
+Useful commands:
+
+```sh
+docker compose logs -f hostile-takeover
+docker compose pull
+docker compose up -d
+docker compose down
+```
+
 ## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `8090` | HTTP and WebSocket port |
+| `PORT` | `8090` (`3000` in Docker) | HTTP and WebSocket port |
 | `STATIC_DIR` | `packages/client/dist` | Built client the server serves |
+| `DATA_DIR` | `data/` (`/data` in Docker) | Persistent stats, such as companies bankrupted |
+| `LOG_DIR` | `logs/` (`/data/logs` in Docker) | Match logs, one JSON-lines file per match, for `pnpm report` |
+| `LAST_UPDATE` | latest commit date | When this version went out, shown on the title screen |
+| `CHANGELOG_REPOSITORY` | `AlexanderHeffernan/HostileTakeover` | Repository queried for the change log |
+| `GITHUB_TOKEN` | unset | Optional token for higher GitHub API limits |
 
 ## Scripts
 

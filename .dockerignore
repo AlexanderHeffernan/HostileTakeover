@@ -1,0 +1,12 @@
+.git
+.github
+.amp
+**/node_modules
+**/dist
+art/raw
+art/tools
+data
+logs
+.env
+.env.*
+*.log

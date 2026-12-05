@@ -1,0 +1,18 @@
+services:
+  hostile-takeover:
+    image: ${HOSTILE_TAKEOVER_IMAGE:-ghcr.io/alexanderheffernan/hostiletakeover:latest}
+    container_name: hostile-takeover
+    restart: unless-stopped
+    environment:
+      CHANGELOG_REPOSITORY: "AlexanderHeffernan/HostileTakeover"
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+    ports:
+      - "127.0.0.1:${HOST_PORT:-3012}:3000"
+    volumes:
+      - hostile-takeover-data:/data
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+volumes:
+  hostile-takeover-data:
+    name: hostile-takeover-data
