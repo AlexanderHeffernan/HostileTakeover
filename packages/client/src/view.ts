@@ -2,7 +2,7 @@
 // Art is nearest-neighbour scaled; the camera settles on whole (or, on dense screens, half) zoom levels so pixels stay square.
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
 import { CELL, TEAMS, type Team } from '../../shared/src/protocol.ts'
-import { caffeinated, canBuild, roomRate, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
+import { caffeinated, canBuild, manned, notRecruiting, roomRate, COLS, face, GRAVITY, KINDS, mount, muzzle, rect, TOWER_COL, TOWER_W, WALL_W, wallRect, working, type Game, type Kind, type Room, type Shot, type Wall } from '../../shared/src/game.ts'
 
 declare const __V__: string
 
@@ -13,6 +13,7 @@ const ROAD = { asphalt: 0x46464a, edge: 0x262627, ground: 0x2e2e2f, depth: 3 }
 const CITY_SCALE = 2 // the city behind is painted at 32 px a storey and drawn at twice that, like the sky
 const SKY_SCALE = 2
 const SLAB = 6 // floor thickness at the bottom of every room, where staff stand
+const mix = (a: number, b: number, k: number) => [16, 8, 0].reduce((o, sh) => o | (Math.round(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k) << sh), 0)
 /** Where staff sit in each room with desks, in px inside its unflipped art. */
 const DESK_X: Partial<Record<Kind, number[]>> = { cubicles: [37, 90], lobby: [146] }
 /** Where a crew stands to run an attack or defence room, at its controls, in px inside the unflipped art (facing the rival). */
@@ -154,7 +155,6 @@ export async function createView(host: HTMLElement): Promise<View> {
   {
     // Bands of 8 art px blend from one stop to the next; above the last stop it stays night.
     const stops = SKY_STOPS.map(([f, c]) => [-f * CELL, c < 0 ? skyTop : c] as const)
-    const mix = (a: number, b: number, k: number) => [16, 8, 0].reduce((o, sh) => o | (Math.round(((a >> sh) & 255) * (1 - k) + ((b >> sh) & 255) * k) << sh), 0)
     const top = stops[stops.length - 1][0]
     skyFill.rect(LEFT, top - 200000, WIDE, 200001).fill(stops[stops.length - 1][1])
     for (let y = top; y < sky.y + 8; y += 8) {
@@ -228,7 +228,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   }
 
   // ---------- state mirrored from the server ----------
-  interface RoomView { box: Container; base: Sprite; team: Sprite; rm: Room; t: Team; flash: number; pop: number; fire: number }
+  interface RoomView { box: Container; base: Sprite; team: Sprite; badge: Container; rm: Room; t: Team; flash: number; pop: number; fire: number }
   // Foam puffs along a spray, and splats: each plays its frames once over its life, then goes.
   const foam: { s: Sprite; t0: number; life: number; frames: Texture[] | null; delay: number }[] = []
   // desk: where they sit; away: seconds left on a stretch of the legs before heading back; fast: coffee makes them type faster.
@@ -281,6 +281,19 @@ export async function createView(host: HTMLElement): Promise<View> {
     }
   }
 
+  // What a room is doing right now. on: working (fast: next to coffee); empty: it needs staff and has none to run it;
+  // null: nothing to show (frames, a full recruiting office, a coffee room with no one working beside it).
+  let stateOf: { g: Game; w: Record<Team, Map<number, number>> } | undefined
+  function roomState(g: Game, team: Team, rm: Room): 'on' | 'fast' | 'empty' | null {
+    if (stateOf?.g !== g) stateOf = { g, w: { blue: working(g.sides.blue), red: working(g.sides.red) } }
+    const s = g.sides[team], w = stateOf.w[team], info = KINDS[rm.k]
+    if (info.crew) return manned(w, rm) ? 'on' : 'empty'
+    if (info.desks) return !w.get(rm.id) ? 'empty' : caffeinated(s, rm) ? 'fast' : 'on'
+    if (rm.k === 'recruiting') return notRecruiting(s) ? null : 'on'
+    if (rm.k === 'coffee') return s.rooms.some(o => w.get(o.id) && KINDS[o.k].desks && Math.abs(o.r - rm.r) <= 1 && rm.c >= o.c - 1 && rm.c <= o.c + KINDS[o.k].w) ? 'fast' : null
+    return null
+  }
+
   // Rooms and staff are keyed by where they stand, not by id, so a room the client shows the moment you build it
   // is the same sprite when the server's copy (with its own id) arrives.
   const place = (team: Team, rm: Room) => `${team}:${rm.k}:${rm.c}:${rm.r}`
@@ -293,7 +306,13 @@ export async function createView(host: HTMLElement): Promise<View> {
       if (!v) {
         const { box, base, team: tm } = roomBox(rm.k, team)
         roomLayer.addChild(box)
-        v = { box, base, team: tm, rm, t: team, flash: 0, pop: first ? 0 : 1, fire: 0 }
+        // badge: a staff figure on a dark tab, shown while a room has nobody to run it.
+        const badge = box.addChild(new Container()), w = KINDS[rm.k].w * CELL
+        badge.addChild(new Graphics().roundRect(-10, -11, 20, 22, 3).fill({ color: 0x121019, alpha: 0.85 })
+          .rect(-3, -7, 6, 6).rect(-6, 0, 12, 7).rect(-5, -1, 10, 1).fill(0xf2efe6))
+        badge.position.set(w / 2, (CELL - SLAB) / 2)
+        badge.visible = false
+        v = { box, base, team: tm, badge, rm, t: team, flash: 0, pop: first ? 0 : 1, fire: 0 }
         rooms.set(key, v)
         if (!first) {
           const r = rect(team, rm)
@@ -603,7 +622,15 @@ export async function createView(host: HTMLElement): Promise<View> {
         v.base.texture = spray.base[f]
         if (spray.team) v.team.texture = spray.team[f]
       }
-      v.base.tint = v.flash > 0 ? 0xffb0a0 : 0xffffff
+      // Lit rooms breathe; rooms with nobody to run them go dark and show who they're missing.
+      const st = last ? roomState(last, v.t, v.rm) : null
+      const dark = st === 'empty'
+      // Working rooms dip a little and come back up to full light, twice as quick and warmer next to coffee.
+      const k = st === 'on' || st === 'fast' ? 0.5 - 0.5 * Math.sin(now * (st === 'fast' ? 5.5 : 2.75) + v.rm.c + v.rm.r * 1.7) : 0
+      v.base.tint = v.flash > 0 ? 0xffb0a0 : dark ? 0x5a586c : mix(0xffffff, st === 'fast' ? 0xf0d49c : 0xdcd6cc, k)
+      v.team.alpha = dark ? 0.45 : 1
+      v.badge.visible = dark
+      if (dark) v.badge.alpha = 0.75 + 0.25 * Math.sin(now * 2.5)
       if (v.pop > 0) {
         v.pop = Math.max(0, v.pop - dt * 5)
         const k = 1 + 0.12 * Math.sin(v.pop * Math.PI)
@@ -616,16 +643,13 @@ export async function createView(host: HTMLElement): Promise<View> {
         marks.rect(r.x + 8, r.y + 3, w, 3).fill(0x1d1b22).rect(r.x + 8, r.y + 3, Math.max(1, Math.round(w * v.rm.hp / max)), 3).fill(v.rm.hp < max * 0.35 ? 0xe0483d : 0x7ed957)
       }
     }
-    // Working rooms breathe: a soft warm pulse while staff are at the desks, twice as quick and golden next to coffee.
-    // Every few seconds each shows what it has earned since.
+    // Every few seconds each working desk room shows what it has earned since.
     if (last) for (const team of TEAMS) {
       const s = last.sides[team], w = working(s)
       for (const rm of s.rooms) {
         const n = w.get(rm.id) ?? 0
         if (!n || !KINDS[rm.k].desks) continue
         const fast = caffeinated(s, rm), r = rect(team, rm), key = place(team, rm)
-        const a = 0.05 + 0.05 * Math.sin(now * (fast ? 6 : 3) + rm.c + rm.r)
-        marks.rect(r.x + 2, r.y + 2, r.w - 4, r.h - 4 - SLAB).fill({ color: fast ? 0xffd75e : 0xfff2c8, alpha: a })
         const every = fast ? 2 : 3
         const left = (earnAt.get(key) ?? every * (0.3 + Math.random() * 0.7)) - dt
         if (left <= 0) { pop(r.x + r.w / 2, r.y + 14, `+$${Math.round(n * roomRate(s, rm) * every)}`, 0x7ee05a); earnAt.set(key, every) }
