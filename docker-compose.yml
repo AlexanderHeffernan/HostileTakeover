@@ -6,6 +6,7 @@ services:
     environment:
       CHANGELOG_REPOSITORY: "AlexanderHeffernan/HostileTakeover"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      LOGS_TOKEN: "${LOGS_TOKEN:-}"
     ports:
       - "127.0.0.1:${HOST_PORT:-3012}:3000"
     volumes:

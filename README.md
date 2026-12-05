@@ -105,6 +105,7 @@ docker compose down
 | `LAST_UPDATE` | latest commit date | When this version went out, shown on the title screen |
 | `CHANGELOG_REPOSITORY` | `AlexanderHeffernan/HostileTakeover` | Repository queried for the change log |
 | `GITHUB_TOKEN` | unset | Optional token for higher GitHub API limits |
+| `LOGS_TOKEN` | unset | Key (32+ characters) that unlocks `/api/logs`, for `pnpm logs`; the endpoint is off without it |
 
 ## Scripts
 
@@ -113,6 +114,7 @@ docker compose down
 - `pnpm dev:client` — run the Vite development client
 - `pnpm test` — run the rule and matchmaking tests
 - `pnpm typecheck` — check every package
+- `pnpm logs` — download the live server's match logs into `logs/` (needs `LOGS_TOKEN`), then `pnpm report`
 
 ## Project Layout
 

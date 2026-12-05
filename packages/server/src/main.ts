@@ -1,9 +1,9 @@
 // The game server: serves the built client and runs every match. The server owns all game state;
 // browsers only send requests and draw what they are told.
 import { createServer } from 'node:http'
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { createWriteStream, mkdirSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -26,6 +26,12 @@ function record(id: string): Log | null {
     console.error('match log:', (e as Error).message)
     return null
   }
+}
+const LOGS_TOKEN = process.env.LOGS_TOKEN ?? ''
+function allowed(auth: string | undefined) {
+  if (LOGS_TOKEN.length < 32 || !auth?.startsWith('Bearer ')) return false
+  const a = createHash('sha256').update(auth.slice(7)).digest(), b = createHash('sha256').update(LOGS_TOKEN).digest()
+  return timingSafeEqual(a, b)
 }
 const stats = new Stats(), changelog = new Changelog(), visitors = new Visitors(), updated = lastUpdate()
 const lobby = new Lobby(Date.now, record, winner => { if (winner) stats.bankrupt() })
@@ -67,6 +73,15 @@ const server = createServer(async (req, res) => {
       return api({ online: online(), ...lobby.status(), bankrupted: stats.bankrupted, lastUpdate: updated })
     }
     if (url.pathname === '/api/changelog') return api({ entries: changelog.entries })
+    // Match logs, for playtest reports from anywhere (pnpm logs). Off unless LOGS_TOKEN is set; every request needs it as a bearer token.
+    if (url.pathname === '/api/logs' || url.pathname.startsWith('/api/logs/')) {
+      if (!allowed(req.headers.authorization)) return res.writeHead(404).end()
+      const name = url.pathname.slice('/api/logs/'.length)
+      if (url.pathname === '/api/logs') return api({ files: (await readdir(LOG_DIR).catch(() => [])).filter(f => f.endsWith('.jsonl')).sort() })
+      if (!/^[\w.-]+\.jsonl$/.test(name)) return res.writeHead(404).end()
+      const body = await readFile(join(LOG_DIR, name)).catch(() => null)
+      return body ? res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' }).end(body) : res.writeHead(404).end()
+    }
     let file = normalize(join(STATIC, url.pathname === '/' ? 'index.html' : url.pathname))
     if (!file.startsWith(STATIC)) return res.writeHead(404).end()
     let f = await asset(file)
