@@ -10,21 +10,22 @@ export const GRAVITY = 420
 
 export type Kind = 'lobby' | 'frame' | 'cubicles' | 'coffee' | 'recruiting' | 'printroom' | 'copycenter' | 'breakroom' | 'mailroom' | 'firewall' | 'serverfarm' | 'security' | 'controlroom'
 // A wall fixture bolts onto the outside of a floor's outermost room on the rival's side, one per floor, instead of filling cells.
-export interface KindInfo { name: string; w: number; cost: number; hp: number; desks: number; blurb: string; wall?: true }
+/** desks: staff who earn cash there. crew: staff it needs to run at all (attack and defence rooms stand idle without them). */
+export interface KindInfo { name: string; w: number; cost: number; hp: number; desks: number; crew?: number; blurb: string; wall?: true }
 export const KINDS: Record<Kind, KindInfo> = {
   lobby: { name: 'Lobby', w: 3, cost: 0, hp: 600, desks: 1, blurb: 'Your HQ. Lose it and you lose.' },
   frame: { name: 'Steel Frame', w: 1, cost: 15, hp: 60, desks: 0, blurb: 'Cheap. Holds up the floors above.' },
   cubicles: { name: 'Cubicles', w: 2, cost: 60, hp: 120, desks: 2, blurb: '2 desks. Staff here earn cash, more on higher floors.' },
   coffee: { name: 'Coffee Room', w: 1, cost: 70, hp: 80, desks: 0, blurb: 'Desks next to it earn 50% more.' },
   recruiting: { name: 'Recruiting', w: 1, cost: 80, hp: 100, desks: 0, blurb: 'Brings in free staff, up to 6 per room.' },
-  copycenter: { name: 'Copy Center', w: 2, cost: 160, hp: 160, desks: 0, blurb: 'Fires paper across 3 floors at once.' },
-  printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'Fires paper straight across its floor.' },
-  breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, blurb: 'Lobs snacks at the rival tower.' },
-  mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, blurb: 'Sends drones that dive onto any room.' },
+  copycenter: { name: 'Copy Center', w: 2, cost: 160, hp: 160, desks: 0, crew: 2, blurb: 'Fires paper across 3 floors at once.' },
+  printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, crew: 1, blurb: 'Fires paper straight across its floor.' },
+  breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, crew: 1, blurb: 'Lobs snacks at the rival tower.' },
+  mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, crew: 2, blurb: 'Sends drones that dive onto any room.' },
   firewall: { name: 'Firewall', w: 1, cost: 50, hp: 1000, desks: 0, wall: true, blurb: 'Burns up anything fired into this floor, until it burns out.' },
   serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 2500, desks: 0, wall: true, blurb: 'Burns up anything fired into 3 floors.' },
-  security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A foam turret sprays snacks and drones out of the air nearby.' },
-  controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
+  security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, crew: 1, blurb: 'A foam turret sprays snacks and drones out of the air nearby.' },
+  controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, crew: 2, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
 }
 export const ATTACKS: Kind[] = ['printroom', 'copycenter', 'breakroom', 'mailroom']
 export const DEFENCES: Kind[] = ['firewall', 'serverfarm', 'security', 'controlroom']
@@ -78,12 +79,13 @@ export type Ev =
   | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; fled: number; payout: number }
   | { e: 'open' }
   | { e: 'unlock'; team: Team; k: Kind }
-export interface Game { t: number; seed: number; next: number; sides: Record<Team, Side>; shots: Shot[]; winner: Team | null; ev: Ev[] }
+// bell: when the market opens. A tutorial holds it until the player is ready (a 'ring' order).
+export interface Game { t: number; bell: number; tutorial?: boolean; seed: number; next: number; sides: Record<Team, Side>; shots: Shot[]; winner: Team | null; ev: Ev[] }
 
 export const other = (t: Team): Team => (t === 'blue' ? 'red' : 'blue')
 
-export function newGame(seed = 1): Game {
-  const g: Game = { t: 0, seed, next: 1, sides: {} as Record<Team, Side>, shots: [], winner: null, ev: [] }
+export function newGame(seed = 1, tutorial = false): Game {
+  const g: Game = { t: 0, bell: tutorial ? HELD : OPEN_AT, ...(tutorial ? { tutorial } : {}), seed, next: 1, sides: {} as Record<Team, Side>, shots: [], winner: null, ev: [] }
   for (const t of TEAMS) g.sides[t] = { cash: START_CASH, staff: 1, hire: 0, target: null, walls: [], unlocked: [], rooms: [{ id: g.next++, k: 'lobby', c: 0, r: 0, hp: KINDS.lobby.hp, cd: 0, paid: 0 }] }
   return g
 }
@@ -120,8 +122,8 @@ export function support(s: Side, c: number, r: number, w: number) {
   for (let i = 0; i < w; i++) if (at(s, c + i, r - 1)) n++
   return n
 }
-/** A room stands when at least half of its width has something under it: a 2-wide room stands on one cell, a 3-wide on two. */
-export const stands = (s: Side, c: number, r: number, w: number) => r === 0 || support(s, c, r, w) * 2 >= w
+/** A room stands when more than half of its width has something under it: a 2-wide room needs both cells, a 3-wide two of three. */
+export const stands = (s: Side, c: number, r: number, w: number) => r === 0 || support(s, c, r, w) * 2 > w
 
 // ---------- economy ----------
 /** Whether a room has a cell in the 3x3 block around one of this side's coffee rooms. */
@@ -129,22 +131,28 @@ export const caffeinated = (s: Side, rm: Room) => KINDS[rm.k].desks > 0 && s.roo
   && Math.abs(o.r - rm.r) <= 1 && o.c >= rm.c - 1 && o.c <= rm.c + KINDS[rm.k].w)
 /** What one staffed desk in this room earns per second. */
 export const roomRate = (s: Side, rm: Room) => deskRate(rm.r) * (caffeinated(s, rm) ? 1 + COFFEE : 1)
-/** Staff working in each room, filling the best-paying desks first. */
+/** Staff working in each room: crews first, in the order their rooms were built, then the best-paying desks. */
 export function working(s: Side): Map<number, number> {
   const out = new Map<number, number>()
   let left = s.staff
-  for (const rm of [...s.rooms].sort((a, b) => roomRate(s, b) - roomRate(s, a) || b.r - a.r)) {
-    const n = Math.min(left, KINDS[rm.k].desks)
+  const crewed = s.rooms.filter(rm => KINDS[rm.k].crew).sort((a, b) => a.id - b.id)
+  const desked = s.rooms.filter(rm => KINDS[rm.k].desks).sort((a, b) => roomRate(s, b) - roomRate(s, a) || b.r - a.r)
+  for (const rm of [...crewed, ...desked]) {
+    const n = Math.min(left, KINDS[rm.k].crew ?? KINDS[rm.k].desks)
     if (n > 0) { out.set(rm.id, n); left -= n }
   }
   return out
 }
+/** Whether a room that needs a crew has all of it. */
+export const manned = (w: Map<number, number>, rm: Room) => (w.get(rm.id) ?? 0) >= (KINDS[rm.k].crew ?? 0)
 export const deskRate = (r: number) => DESK_RATE * (1 + FLOOR_BONUS * r)
 export const desks = (s: Side) => s.rooms.reduce((n, rm) => n + KINDS[rm.k].desks, 0)
+/** Every place a staff member can work: desks plus crew stations. */
+export const jobs = (s: Side) => s.rooms.reduce((n, rm) => n + KINDS[rm.k].desks + (KINDS[rm.k].crew ?? 0), 0)
 export function income(s: Side) {
   let sum = 0
   const w = working(s)
-  for (const rm of s.rooms) sum += (w.get(rm.id) ?? 0) * roomRate(s, rm)
+  for (const rm of s.rooms) if (KINDS[rm.k].desks) sum += (w.get(rm.id) ?? 0) * roomRate(s, rm)
   return sum
 }
 export const recruiters = (s: Side) => s.rooms.filter(rm => rm.k === 'recruiting').length
@@ -158,7 +166,9 @@ export function price(g: Game, team: Team, k: Kind) {
 }
 /** How many staff your recruiting rooms can look after: the receptionist, plus HR_CAP per room. */
 export const hrRoom = (s: Side) => 1 + HR_CAP * recruiters(s)
-export const open = (g: Game) => g.t >= OPEN_AT
+export const open = (g: Game) => g.t >= g.bell
+/** A bell that waits for the tutorial to ring it. */
+export const HELD = 1e9
 /** How many of the tier below this side has built toward unlocking k (counting rooms since lost), or null when k is open. */
 export function locked(s: Side, k: Kind): { have: number; need: number; after: Kind } | null {
   const u = UNLOCK[k]
@@ -171,7 +181,7 @@ export const range = (r: number) => LOB.range + LOB.perRow * r
 export function notRecruiting(s: Side): string | null {
   if (!recruiters(s)) return 'Build a Recruiting room to bring in staff.'
   if (s.staff >= hrRoom(s)) return `HR is full: ${recruiters(s) > 1 ? 'these rooms look' : 'one room looks'} after ${hrRoom(s) - 1} staff. Build another Recruiting room.`
-  if (s.staff >= desks(s)) return 'No free desks. Build Cubicles.'
+  if (s.staff >= jobs(s)) return 'No free desks. Build Cubicles.'
   return null
 }
 
@@ -197,10 +207,15 @@ export function canBuild(g: Game, team: Team, k: Kind, c: number, r: number): st
 }
 
 // ---------- orders ----------
-export type Action = { k: 'build'; what: Kind; c: number; r: number } | { k: 'target'; room: number | null }
+export type Action = { k: 'build'; what: Kind; c: number; r: number } | { k: 'target'; room: number | null } | { k: 'ring' }
 
 export function act(g: Game, team: Team, a: Action): string | null {
   const s = g.sides[team]
+  if (a.k === 'ring') {
+    if (!g.tutorial || open(g)) return 'The bell rings on its own.'
+    g.bell = g.t + 3
+    return null
+  }
   if (a.k === 'target') {
     if (a.room !== null && !g.sides[other(team)].rooms.some(o => o.id === a.room)) return 'That room is already gone.'
     s.target = a.room
@@ -280,8 +295,9 @@ export function step(g: Game, dt = TICK) {
       }
     }
     if (!open(g)) continue
+    const crews = working(s)
     for (const rm of s.rooms) {
-      if (!ATTACKS.includes(rm.k)) continue
+      if (!ATTACKS.includes(rm.k) || !manned(crews, rm)) continue
       rm.cd -= dt
       if (rm.cd > 0) continue
       const [mx, my] = muzzle(team, rm), foeTeam = other(team), dir = team === 'blue' ? 1 : -1
@@ -319,9 +335,11 @@ export function step(g: Game, dt = TICK) {
     }
   }
   // Security rooms spray the nearest rival snack or drone in reach out of the air. Paper is for firewalls.
-  for (const team of TEAMS) for (const rm of g.sides[team].rooms) {
+  for (const team of TEAMS) {
+    const crews = working(g.sides[team])
+    for (const rm of g.sides[team].rooms) {
     const gd = GUARD[rm.k]
-    if (!gd || (rm.cd -= dt) > 0) continue
+    if (!gd || !manned(crews, rm) || (rm.cd -= dt) > 0) continue
     const [mx, my] = muzzle(team, rm)
     let best: Shot | undefined, bd = gd.radius
     for (const sh of g.shots) {
@@ -333,6 +351,7 @@ export function step(g: Game, dt = TICK) {
     g.shots.splice(g.shots.indexOf(best), 1)
     g.ev.push({ e: 'block', team, by: rm.id, k: rm.k, r: rm.r, shot: best.kind, x: best.x, y: best.y })
     rm.cd = gd.reload
+  }
   }
   // Snacks fly in an arc, paper flies straight, drones climb over the rival's roof and dive. Each bursts on the first rival room it reaches.
   for (const sh of [...g.shots]) {

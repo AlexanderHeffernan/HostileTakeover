@@ -5,13 +5,15 @@ import { act, at, BAILOUT, LOB, mount, wallRect, colX, caffeinated, canBuild, CO
 // A match past the opening bell with cash to burn and every tier unlocked.
 const rich = () => { const g = newGame(7); g.t = OPEN_AT; for (const t of ['blue', 'red'] as const) { g.sides[t].cash = 1e6; g.sides[t].unlocked = ['copycenter', 'mailroom', 'serverfarm', 'controlroom'] } return g }
 const build = (g: Game, what: Kind, c: number, r: number, team: 'blue' | 'red' = 'blue') => assert.equal(act(g, team, { k: 'build', what, c, r }), null)
+/** Enough staff on both sides to run every attack and defence room. */
+const crew = (g: Game) => { g.sides.blue.staff = g.sides.red.staff = 20 }
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 20; i++) step(g) }
 
-test('a room needs at least half its width supported: 3 wide stands on 2, 2 wide on 1, 1 wide on 1', () => {
+test('a room needs more than half its width supported: 2 wide needs both cells, 1 wide its one', () => {
   const g = rich()
   build(g, 'frame', 0, 1)
   build(g, 'frame', 1, 1)
-  assert.equal(canBuild(g, 'blue', 'cubicles', 1, 2), null) // cells 1,2: only 1 held is enough
+  assert.equal(canBuild(g, 'blue', 'cubicles', 1, 2), 'Needs support under it.') // cells 1,2: only 1 held
   assert.equal(canBuild(g, 'blue', 'frame', 2, 2), 'Needs support under it.')
   assert.equal(canBuild(g, 'blue', 'cubicles', 0, 2), null)
   assert.equal(canBuild(g, 'blue', 'lobby', 0, 2), 'You cannot build that.')
@@ -41,7 +43,7 @@ test('staff earn only at desks, higher floors pay more, and recruiting brings st
   run(g, 15)
   assert.equal(s.staff, 1) // every desk is taken
   assert.match(notRecruiting(s)!, /desk/)
-  build(g, 'frame', 2, 1)
+  build(g, 'frame', 1, 1); build(g, 'frame', 2, 1)
   build(g, 'cubicles', 1, 2)
   // The clock waited at zero with the desks full, so the first new desk fills at once; the next takes RECRUIT seconds.
   run(g, 0.1)
@@ -69,7 +71,8 @@ test('a destroyed room brings down what it held up, and its staff escape to work
   const g = rich()
   const s = g.sides.blue
   build(g, 'frame', 0, 1); build(g, 'recruiting', 2, 1)
-  build(g, 'cubicles', 0, 2) // held up by the frame alone
+  build(g, 'frame', 1, 1)
+  build(g, 'cubicles', 0, 2) // held up by two frames: losing either brings it down
   build(g, 'frame', 0, 3)
   s.staff = 3
   const base = at(s, 0, 1)!
@@ -110,6 +113,7 @@ test('each attack is stopped by its counter', () => {
     if (defence && KINDS[defence].wall) for (const r of [0, 1, 2]) build(g, defence, 0, r, 'red')
     else if (defence) build(g, defence, 0, 3, 'red')
     for (const o of g.sides.red.rooms) o.hp = 1e9
+    crew(g)
     run(g, 30)
     return { hits: g.ev.filter(e => e.e === 'hit' && e.team === 'red').length, blocks: g.ev.filter(e => e.e === 'block').length }
   }
@@ -170,7 +174,7 @@ test('towers have no height limit', () => {
 
 test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and staff move to those desks', () => {
   const g = rich(), s = g.sides.blue
-  build(g, 'recruiting', 0, 1); build(g, 'frame', 2, 1)
+  build(g, 'recruiting', 0, 1); build(g, 'frame', 1, 1); build(g, 'frame', 2, 1)
   build(g, 'cubicles', 1, 2) // cells 1-2 on floor 2
   build(g, 'frame', 0, 2)
   run(g, 0.1) // a desk is free, so recruiting brings someone in at once
@@ -255,6 +259,7 @@ test('a targeted rival room takes the fire of every mailroom that can reach it',
   front.hp = 1e9
   assert.equal(act(g, 'blue', { k: 'target', room: front.id }), null)
   g.t = OPEN_AT
+  crew(g)
   run(g, 20)
   const hits = g.ev.filter(e => e.e === 'hit')
   assert.ok(hits.length >= 6)
@@ -268,6 +273,7 @@ test('a copy center fires at three floors, and a server farm covers all three wh
     for (const r of [1, 2, 3]) for (const c of [0, 1, 2]) build(g, 'frame', c, r, 'red')
     if (fixture) build(g, fixture, 0, 2, 'red')
     for (const o of g.sides.red.rooms) o.hp = 1e9
+    crew(g)
     run(g, 10)
     return new Set(g.ev.flatMap(e => (e.e === 'hit' && e.team === 'red' ? [g.sides.red.rooms.find(o => o.id === e.room)!.r] : [])))
   }
@@ -288,4 +294,33 @@ test('a firewall burns out after 100 papers, and a server farm lasts two and a h
     assert.equal(s.walls.length, 0, `${k} gone after ${n}`)
     assert.ok(g.ev.some(e => e.e === 'unbolt' && e.burnt))
   }
+})
+
+test('attack and defence rooms only run with a full crew, and crews are staffed before desks', () => {
+  const g = rich(), s = g.sides.blue
+  for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
+  build(g, 'cubicles', 0, 2); build(g, 'printroom', 2, 2)
+  build(g, 'frame', 0, 1, 'red'); build(g, 'frame', 0, 2, 'red')
+  s.staff = 1 // the lobby desk is empty: the print room's crew comes first
+  assert.equal(income(s), 0)
+  run(g, 3)
+  assert.ok(g.ev.some(e => e.e === 'fire' && e.team === 'blue'), 'one operator is enough for a print room')
+  build(g, 'mailroom', 0, 3)
+  s.staff = 2 // the print room plus one of the mailroom's two
+  g.ev = []
+  run(g, 15)
+  assert.ok(!g.ev.some(e => e.e === 'fire' && e.team === 'blue' && at(s, 0, 3)?.id === e.room), 'a mailroom short a crew member stands idle')
+  s.staff = 3
+  run(g, 15)
+  assert.ok(g.ev.some(e => e.e === 'fire' && e.team === 'blue' && at(s, 0, 3)?.id === e.room))
+})
+
+test('a tutorial holds the opening bell until it is rung', () => {
+  const g = newGame(7, true)
+  run(g, 200)
+  assert.match(canBuild(g, 'blue', 'firewall', 0, 0)!, /market/)
+  assert.equal(act(g, 'blue', { k: 'ring' }), null)
+  run(g, 3.1)
+  assert.equal(canBuild(g, 'blue', 'firewall', 0, 0), null)
+  assert.match(act(newGame(7), 'blue', { k: 'ring' })!, /on its own/)
 })
