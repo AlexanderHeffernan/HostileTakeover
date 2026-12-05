@@ -131,13 +131,12 @@ export const caffeinated = (s: Side, rm: Room) => KINDS[rm.k].desks > 0 && s.roo
   && Math.abs(o.r - rm.r) <= 1 && o.c >= rm.c - 1 && o.c <= rm.c + KINDS[rm.k].w)
 /** What one staffed desk in this room earns per second. */
 export const roomRate = (s: Side, rm: Room) => deskRate(rm.r) * (caffeinated(s, rm) ? 1 + COFFEE : 1)
-/** Staff working in each room: crews first, in the order their rooms were built, then the best-paying desks. */
+/** Staff working in each room, filling the tower from the bottom up: the lobby first, then each floor, left to right.
+ *  Short of staff, the top floors go quiet, so where you build decides what keeps running. */
 export function working(s: Side): Map<number, number> {
   const out = new Map<number, number>()
   let left = s.staff
-  const crewed = s.rooms.filter(rm => KINDS[rm.k].crew).sort((a, b) => a.id - b.id)
-  const desked = s.rooms.filter(rm => KINDS[rm.k].desks).sort((a, b) => roomRate(s, b) - roomRate(s, a) || b.r - a.r)
-  for (const rm of [...crewed, ...desked]) {
+  for (const rm of [...s.rooms].sort((a, b) => a.r - b.r || a.c - b.c)) {
     const n = Math.min(left, KINDS[rm.k].crew ?? KINDS[rm.k].desks)
     if (n > 0) { out.set(rm.id, n); left -= n }
   }
@@ -396,12 +395,13 @@ function steer(g: Game, sh: Shot, dt: number) {
   const q = rect(foeTeam, tgt), tx = q.x + q.w / 2
   const cruise = rowY(height(foe) - 1) - DRONE.cruise
   const v = DRONE.speed
+  // Velocities stay smooth (no snapping a gap in one tick), so browsers drawing between updates don't overshoot and jitter.
   if (Math.abs(sh.x - tx) > 2) {
-    // Climb first; cross once above the roof.
-    const up = sh.y > cruise + 1
-    sh.vx = Math.sign(tx - sh.x) * (up ? v * 0.35 : v)
-    sh.vy = up ? -v : Math.min(v, Math.max(-v, (cruise - sh.y) / dt))
-  } else { sh.vx = (tx - sh.x) / dt; sh.vy = v * 1.6 }
+    // Climb first; cross once above the roof, easing onto cruising height.
+    const up = sh.y > cruise + 4
+    sh.vx = Math.sign(tx - sh.x) * Math.min(up ? v * 0.35 : v, Math.abs(tx - sh.x) / dt)
+    sh.vy = up ? -v : Math.min(v, Math.max(-v, (cruise - sh.y) * 4))
+  } else { sh.x = tx; sh.vx = 0; sh.vy = v * 1.6 }
   sh.x += sh.vx * dt
   sh.y += sh.vy * dt
 }

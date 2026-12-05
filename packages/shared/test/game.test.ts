@@ -52,8 +52,8 @@ test('staff earn only at desks, higher floors pay more, and recruiting brings st
   assert.equal(s.staff, 2)
   run(g, 1)
   assert.equal(s.staff, 3)
-  // Staff fill the best desks first: two in the floor-2 cubicles, then the lobby.
-  assert.equal(income(s), 2 * deskRate(2) + deskRate(0))
+  // Staff fill from the bottom up: the lobby desk, then the floor-2 cubicles.
+  assert.equal(income(s), deskRate(0) + 2 * deskRate(2))
 })
 
 test('every room of a kind costs more than the last, so staff are free but space is not', () => {
@@ -138,6 +138,7 @@ test('a break room only aims a few floors either side of its own, so from high u
   const g = rich()
   for (let r = 1; r < 8; r++) build(g, 'frame', 2, r)
   build(g, 'breakroom', 2, 8)
+  crew(g)
   run(g, 10)
   assert.equal(g.ev.filter(e => e.e === 'fire').length, 0, 'nothing within reach: red is one floor tall')
   for (let r = 1; r <= 6; r++) build(g, 'frame', 0, r, 'red')
@@ -178,18 +179,19 @@ test('a coffee room speeds up desk rooms in the 3x3 block around it, once, and s
   build(g, 'cubicles', 1, 2) // cells 1-2 on floor 2
   build(g, 'frame', 0, 2)
   run(g, 0.1) // a desk is free, so recruiting brings someone in at once
-  // Two staff: the floor-2 cubicle desks outrank the lobby desk.
-  assert.equal(income(s), 2 * deskRate(2))
+  s.staff = 3 // the lobby desk and both cubicle desks
+  assert.equal(income(s), deskRate(0) + 2 * deskRate(2))
   build(g, 'frame', 0, 3)
   build(g, 'coffee', 0, 4) // two floors above: out of reach
   assert.equal(caffeinated(s, s.rooms.find(o => o.k === 'cubicles')!), false)
-  assert.equal(income(s), 2 * deskRate(2))
+  assert.equal(income(s), deskRate(0) + 2 * deskRate(2))
   const g2 = rich(), s2 = g2.sides.blue
   for (const c of [0, 1, 2]) build(g2, 'frame', c, 1)
   build(g2, 'cubicles', 0, 2) // cells 0-1 on floor 2
   build(g2, 'coffee', 2, 2) // beside the right end: touching
   build(g2, 'coffee', 2, 3) // a second one, diagonally above, does not stack
-  assert.equal(income(s2), deskRate(2) * (1 + COFFEE)) // boosted once, not twice; the one staff member moves up from the lobby to a boosted desk
+  s2.staff = 2
+  assert.equal(income(s2), deskRate(0) + deskRate(2) * (1 + COFFEE)) // boosted once, not twice
   assert.equal(caffeinated(s2, s2.rooms[0]), false) // the lobby is out of reach
 })
 
@@ -296,21 +298,24 @@ test('a firewall burns out after 100 papers, and a server farm lasts two and a h
   }
 })
 
-test('attack and defence rooms only run with a full crew, and crews are staffed before desks', () => {
+test('staff fill the tower from the bottom up, and attack and defence rooms only run with a full crew', () => {
   const g = rich(), s = g.sides.blue
   for (const c of [0, 1, 2]) build(g, 'frame', c, 1)
   build(g, 'cubicles', 0, 2); build(g, 'printroom', 2, 2)
   build(g, 'frame', 0, 1, 'red'); build(g, 'frame', 0, 2, 'red')
-  s.staff = 1 // the lobby desk is empty: the print room's crew comes first
-  assert.equal(income(s), 0)
+  s.staff = 1
+  assert.equal(income(s), deskRate(0), 'the lobby desk always fills first, so there is always some income')
+  run(g, 3)
+  assert.ok(!g.ev.some(e => e.e === 'fire'), 'the print room above has nobody yet')
+  s.staff = 4 // lobby, two cubicle desks, then the print room on the same floor
   run(g, 3)
   assert.ok(g.ev.some(e => e.e === 'fire' && e.team === 'blue'), 'one operator is enough for a print room')
   build(g, 'mailroom', 0, 3)
-  s.staff = 2 // the print room plus one of the mailroom's two
+  s.staff = 5 // one short of the mailroom's two
   g.ev = []
   run(g, 15)
   assert.ok(!g.ev.some(e => e.e === 'fire' && e.team === 'blue' && at(s, 0, 3)?.id === e.room), 'a mailroom short a crew member stands idle')
-  s.staff = 3
+  s.staff = 6
   run(g, 15)
   assert.ok(g.ev.some(e => e.e === 'fire' && e.team === 'blue' && at(s, 0, 3)?.id === e.room))
 })
