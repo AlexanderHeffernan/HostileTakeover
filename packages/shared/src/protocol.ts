@@ -27,8 +27,8 @@ export interface MatchState {
 /** How a player wants to play: the next open seat, against the computer, or a private match by code. */
 export type Mode = { k: 'quick' } | { k: 'bot'; level: Level } | { k: 'host' } | { k: 'join'; code: string }
 export const CODE_LEN = 4
-export type Level = 'tutorial' | 'easy' | 'normal' | 'hard'
-export const LEVELS: Level[] = ['tutorial', 'easy', 'normal', 'hard']
+export type Level = 'tutorial' | 'easy' | 'normal' | 'hard' | 'expert'
+export const LEVELS: Level[] = ['tutorial', 'easy', 'normal', 'hard', 'expert']
 
 // ---------- messages ----------
 /** Browser -> server. A token from an earlier welcome takes the same seat back after a refresh or a dropped connection. */

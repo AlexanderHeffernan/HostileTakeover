@@ -1,15 +1,17 @@
 // The computer opponent. Each think looks at the match like a player would and gives at most one order.
 // It uses its own random numbers, never the match's, so its orders are logged and replayed like a person's.
 import type { Level, Team } from './protocol.ts'
-import { ATTACKS, canBuild, height, other, hrRoom, jobs, KINDS, locked, mount, open, price, TOWER_W, type Action, type Game, type Kind } from './game.ts'
+import { ATTACKS, canBuild, height, income, other, hrRoom, jobs, KINDS, locked, mount, open, price, TOWER_W, type Action, type Game, type Kind } from './game.ts'
 
 
 /** How each level plays: seconds between orders, how much of its staff it puts on attack and defence, how high it builds, and whether it aims. */
-const STYLE: Record<Level, { every: number; fight: number; defend: number; maxFloors: number; aims: boolean }> = {
+// catchUp: when it earns well below the rival, it rebuilds desks and recruiting before anything else.
+const STYLE: Record<Level, { every: number; fight: number; defend: number; maxFloors: number; aims: boolean; catchUp?: boolean }> = {
   tutorial: { every: 9, fight: 0.25, defend: 0, maxFloors: 4, aims: false },
   easy: { every: 5, fight: 0.3, defend: 0.3, maxFloors: 14, aims: false },
   normal: { every: 2.5, fight: 0.4, defend: 0.6, maxFloors: 40, aims: false },
   hard: { every: 1.2, fight: 0.45, defend: 1, maxFloors: 99, aims: true },
+  expert: { every: 0.6, fight: 0.5, defend: 1.3, maxFloors: 99, aims: true, catchUp: true },
 }
 
 export interface Bot { team: Team; level: Level; wait: number; seed: number }
@@ -30,13 +32,18 @@ export function think(g: Game, b: Bot, dt: number): Action | null {
   if (st.aims && open(g) && rnd(b) < 0.2) {
     const lobby = f.rooms.find(o => o.k === 'lobby')
     const gun = f.rooms.find(o => ATTACKS.includes(o.k))
-    const want = (count(g, me, ['mailroom']) ? lobby : gun)?.id ?? null
+    // Expert clears the interceptors out of the way first, lowest first, so its drones can get through to the lobby.
+    const guard = st.catchUp ? f.rooms.filter(o => o.k === 'security' || o.k === 'controlroom').sort((x, y) => x.r - y.r)[0] : undefined
+    const want = (count(g, me, ['mailroom']) ? guard ?? lobby : gun)?.id ?? null
     if (want !== s.target) return { k: 'target', room: want }
   }
 
   const wants: Kind[] = []
+  // Falling behind: get the money going again first.
+  if (st.catchUp && open(g) && income(s) < income(f) * 0.75) wants.push(s.staff + 1 >= hrRoom(s) ? 'recruiting' : 'cubicles')
   // Keep staff coming and give them somewhere to work.
-  if (s.staff + 1 >= hrRoom(s)) wants.push('recruiting')
+  // The tutorial computer stops rebuilding recruiting once the fighting starts, so a beginner's shots aren't wasted on it.
+  if (s.staff + 1 >= hrRoom(s) && !(b.level === 'tutorial' && open(g))) wants.push('recruiting')
   if (free <= 1) wants.push('cubicles')
   if (open(g) && st.defend) {
     // Answer what the rival is firing.
