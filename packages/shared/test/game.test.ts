@@ -275,3 +275,17 @@ test('a copy center fires at three floors, and a server farm covers all three wh
   assert.deepEqual([...hits('firewall')].sort(), [1, 3], 'a firewall only saves its own floor')
   assert.deepEqual([...hits('serverfarm')], [], 'a server farm saves all three')
 })
+
+test('a firewall burns out after 100 papers, and a server farm lasts two and a half times as long', () => {
+  for (const [k, n] of [['firewall', 100], ['serverfarm', 250]] as [Kind, number][]) {
+    const g = rich(), s = g.sides.blue
+    build(g, 'frame', 2, 1); build(g, k, 2, 1)
+    const q = wallRect('blue', 1, 2)
+    const paper = () => { g.shots.push({ id: g.next++, kind: 'paper', team: 'red', x: q.x + 2, y: q.y + 10, vx: 0, vy: 0, row: 1 }); step(g) }
+    for (let i = 0; i < n - 1; i++) paper()
+    assert.equal(s.walls.length, 1, `${k} still up after ${n - 1}`)
+    paper()
+    assert.equal(s.walls.length, 0, `${k} gone after ${n}`)
+    assert.ok(g.ev.some(e => e.e === 'unbolt' && e.burnt))
+  }
+})

@@ -524,7 +524,7 @@ export async function createView(host: HTMLElement): Promise<View> {
           burst(e.x, e.y, 8, [0xffffff, 0xdff3ff, e.shot === 'drone' ? 0x6e6e6e : 0xe0483d], 60, 0.2, 1)
         }
       } else if (e.e === 'unbolt') {
-        const q = wallRect(e.team, e.r)
+        const q = wallRect(e.team, e.r, e.c)
         burst(q.x + q.w / 2, q.y + q.h / 2, 14, [0x9a9a9a, 0x6e6e6e, TEAM_TINT[e.team]], 90, 0.4, 1.2, 3)
       } else if (e.e === 'destroy') {
         const r = rect(e.team, { id: 0, k: e.k, c: e.c, r: e.r, hp: 0, cd: 0, paid: 0 })
@@ -551,7 +551,10 @@ export async function createView(host: HTMLElement): Promise<View> {
       }
     }
     for (const v of walls.values()) {
-      if (v.fire && v.fireFrames) v.fire.texture = v.fireFrames[Math.floor(now * 10 + v.w.r) % v.fireFrames.length]
+      if (v.fire && v.fireFrames) {
+        v.fire.texture = v.fireFrames[Math.floor(now * 10 + v.w.r) % v.fireFrames.length]
+        v.fire.alpha = 0.25 + 0.75 * Math.max(0, v.w.hp / KINDS[v.w.k].hp) // the flames die down as it wears out
+      }
     }
     for (let i = foam.length - 1; i >= 0; i--) {
       const f = foam[i], k = (now - f.t0 - f.delay) / f.life

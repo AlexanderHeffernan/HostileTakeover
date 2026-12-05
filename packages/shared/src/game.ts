@@ -21,8 +21,8 @@ export const KINDS: Record<Kind, KindInfo> = {
   printroom: { name: 'Print Room', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'Fires paper straight across its floor.' },
   breakroom: { name: 'Break Room', w: 1, cost: 100, hp: 100, desks: 0, blurb: 'Lobs snacks at the rival tower.' },
   mailroom: { name: 'Mailroom', w: 2, cost: 130, hp: 160, desks: 0, blurb: 'Sends drones that dive onto any room.' },
-  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into this floor.' },
-  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 0, desks: 0, wall: true, blurb: 'Burns up anything fired into 3 floors.' },
+  firewall: { name: 'Firewall', w: 1, cost: 50, hp: 1000, desks: 0, wall: true, blurb: 'Burns up anything fired into this floor, until it burns out.' },
+  serverfarm: { name: 'Server Farm', w: 1, cost: 110, hp: 2500, desks: 0, wall: true, blurb: 'Burns up anything fired into 3 floors.' },
   security: { name: 'Security', w: 1, cost: 90, hp: 100, desks: 0, blurb: 'A foam turret sprays snacks and drones out of the air nearby.' },
   controlroom: { name: 'Control Room', w: 2, cost: 170, hp: 160, desks: 0, blurb: 'A foam cannon that sprays snacks and drones from twice as far.' },
 }
@@ -61,7 +61,7 @@ export const MUZZLE: Partial<Record<Kind, [number, number]>> = { printroom: [63,
 export interface Room { id: number; k: Kind; c: number; r: number; hp: number; cd: number; paid: number } // c: column within the tower, r: floor (0 = lobby)
 /** A fixture on the outside of floor r, bolted to that floor's outermost room on the rival's side. */
 /** A fixture bolted to the outside of the room at column c of floor r; it goes down with that room. */
-export interface Wall { id: number; k: Kind; r: number; c: number }
+export interface Wall { id: number; k: Kind; r: number; c: number; hp: number }
 // hire: seconds until recruiting brings in the next person; target: the rival room your attacks are focused on
 export interface Side { cash: number; staff: number; hire: number; rooms: Room[]; walls: Wall[]; target: number | null; unlocked: Kind[] }
 // lob: falls under gravity; paper: flies straight; drone: steers to its target room (tgt) and dives onto it.
@@ -74,7 +74,7 @@ export type Ev =
   | { e: 'hit'; team: Team; room: number; shot: ShotKind; x: number; y: number } // team: whose room was hit
   | { e: 'miss'; x: number; y: number }
   | { e: 'block'; team: Team; by: number; k: Kind; r: number; shot: ShotKind; x: number; y: number } // team: whose fixture or room stopped it
-  | { e: 'unbolt'; team: Team; k: Kind; r: number } // a wall fixture fell with the room behind it
+  | { e: 'unbolt'; team: Team; k: Kind; r: number; c: number; burnt: boolean } // a wall fixture burnt out, or fell with the room behind it
   | { e: 'destroy'; team: Team; room: number; k: Kind; c: number; r: number; fell: boolean; fled: number; payout: number }
   | { e: 'open' }
   | { e: 'unlock'; team: Team; k: Kind }
@@ -211,7 +211,7 @@ export function act(g: Game, team: Team, a: Action): string | null {
   const paid = price(g, team, a.what)
   s.cash -= paid
   if (KINDS[a.what].wall) {
-    const w: Wall = { id: g.next++, k: a.what, r: a.r, c: mount(s, team, a.r) }
+    const w: Wall = { id: g.next++, k: a.what, r: a.r, c: mount(s, team, a.r), hp: KINDS[a.what].hp }
     s.walls.push(w)
     g.ev.push({ e: 'build', team, room: w.id })
     return null
@@ -248,7 +248,7 @@ function destroy(g: Game, team: Team, rm: Room, fell: boolean) {
   }
   for (const w of [...s.walls]) if (!at(s, w.c, w.r)) {
     s.walls.splice(s.walls.indexOf(w), 1)
-    g.ev.push({ e: 'unbolt', team, k: w.k, r: w.r })
+    g.ev.push({ e: 'unbolt', team, k: w.k, r: w.r, c: w.c, burnt: false })
   }
 }
 
@@ -347,12 +347,15 @@ export function step(g: Game, dt = TICK) {
     if (stop) {
       g.shots.splice(g.shots.indexOf(sh), 1)
       g.ev.push({ e: 'block', team: foeTeam, by: stop.id, k: stop.k, r: stop.r, shot: sh.kind, x: sh.x, y: sh.y })
+      // Each shot it burns up wears it down: a Firewall takes 100 papers' worth, a Server Farm 250.
+      stop.hp -= dmgOf(sh)
+      if (stop.hp <= 0) { foe.walls.splice(foe.walls.indexOf(stop), 1); g.ev.push({ e: 'unbolt', team: foeTeam, k: stop.k, r: stop.r, c: stop.c, burnt: true }) }
       continue
     }
     const hit = foe.rooms.find(o => { const q = rect(foeTeam, o); return sh.x >= q.x && sh.x < q.x + q.w && sh.y >= q.y && sh.y < q.y + q.h })
     if (hit) {
       g.shots.splice(g.shots.indexOf(sh), 1)
-      hit.hp -= sh.kind === 'paper' ? PRINT.dmg : sh.kind === 'drone' ? DRONE.dmg : LOB.dmg
+      hit.hp -= dmgOf(sh)
       g.ev.push({ e: 'hit', team: foeTeam, room: hit.id, shot: sh.kind, x: sh.x, y: sh.y })
       if (hit.hp <= 0) destroy(g, foeTeam, hit, false)
       if (g.winner) return
@@ -362,6 +365,8 @@ export function step(g: Game, dt = TICK) {
     }
   }
 }
+
+const dmgOf = (sh: Shot) => (sh.kind === 'paper' ? PRINT.dmg : sh.kind === 'drone' ? DRONE.dmg : LOB.dmg)
 
 /** Moves a drone one tick: up to cruising height over the rival's roof, across, then straight down onto its room. */
 function steer(g: Game, sh: Shot, dt: number) {

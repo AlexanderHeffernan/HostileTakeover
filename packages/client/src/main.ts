@@ -131,6 +131,7 @@ function sounds(g: Game) {
     else if (e.e === 'miss') sfx.miss()
     else if (e.e === 'destroy' && !e.fell) sfx.destroy(e.k === 'lobby')
     else if (e.e === 'hire' && e.team === me) sfx.hire()
+    if (e.e === 'unbolt' && e.burnt) toast(e.team === me ? `Your ${KINDS[e.k].name} on floor ${e.r} burnt out.` : `Their ${KINDS[e.k].name} on floor ${e.r} burnt out.`)
     if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.fled ? ` ${e.fled} staff fled to the lobby.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
     if (e.e === 'open') { sfx.bell(); announce('Market open', 'Attack rooms are in your build bar') }
     if (e.e === 'unlock' && e.team === me) { sfx.unlock(); announce(`New: ${KINDS[e.k].name}`, KINDS[e.k].blurb) }
