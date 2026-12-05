@@ -48,7 +48,7 @@ export const OPEN_AT = 90 // seconds of calm before the opening bell: until then
 export const INSURANCE = 0.5 // share of what a room cost that comes back when it is destroyed
 export const BAILOUT = { floors: 3, off: 0.2 } // rooms cost this much less while your tower is this many floors shorter
 /** Each room of a kind costs this many times the last one you built. Staff are free, so compounding prices are the brake. */
-export const GROWTH: Record<Kind, number> = { lobby: 1, frame: 1, cubicles: 1.3, coffee: 1.4, recruiting: 1.5, printroom: 1.15, copycenter: 1.15, breakroom: 1.15, mailroom: 1.15, firewall: 1.1, serverfarm: 1.1, security: 1.15, controlroom: 1.15 }
+export const GROWTH: Record<Kind, number> = { lobby: 1, frame: 1, cubicles: 1.3, coffee: 1.4, recruiting: 1.3, printroom: 1.15, copycenter: 1.15, breakroom: 1.15, mailroom: 1.15, firewall: 1.1, serverfarm: 1.1, security: 1.15, controlroom: 1.15 }
 export const PRINT = { reload: 0.8, dmg: 10, speed: 260 }
 // below/above: the floors a break room aims at, relative to its own. Lobbing from high up can't reach a lobby.
 export const LOB = { reload: 3, dmg: 30, range: 330, perRow: 45, below: 3, above: 2 }
