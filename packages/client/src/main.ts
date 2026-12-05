@@ -190,7 +190,10 @@ let tipFor: Element | null = null
 let tipAt: [number, number] | null = null // world-room tips follow the pointer instead
 let roomTip: Hover | null = null
 function showTip(el: Element) { tipFor = el; tipAt = null; roomTip = null; drawTip() }
-function hideTip() { tipFor = null; roomTip = null; $('tip').hidden = true }
+function hideTip() { tipFor = null; roomTip = null; $('tip').hidden = true; clearTimeout(tipTimer) }
+// Touch has no hover: a tap opens the tip for a few seconds instead.
+let tipTimer = 0
+function tapTip(show: () => void) { show(); clearTimeout(tipTimer); tipTimer = window.setTimeout(hideTip, 3500) }
 function drawTip() {
   const tip = $('tip')
   const html = tipFor ? tips.get(tipFor)?.() : roomTip ? roomHtml(roomTip.team, roomTip.room) : ''
@@ -222,8 +225,18 @@ function drawTip() {
 function tipOn(el: Element, html: () => string) {
   tips.set(el, html)
   el.addEventListener('pointerenter', e => { if ((e as PointerEvent).pointerType === 'mouse') showTip(el) })
-  el.addEventListener('pointerleave', () => { if (tipFor === el) hideTip() })
+  el.addEventListener('pointerleave', e => { if ((e as PointerEvent).pointerType === 'mouse' && tipFor === el) hideTip() })
+  el.addEventListener('pointerup', e => { if ((e as PointerEvent).pointerType !== 'mouse') tapTip(() => showTip(el)) })
 }
+
+// The build bar sits centred down the left, but never up under your company's panel (short screens, landscape phones).
+function placeBuild() {
+  const b = $('build'), top = $('top').getBoundingClientRect().bottom + 8
+  b.style.top = `${Math.max(top, (window.innerHeight - b.offsetHeight) / 2)}px`
+}
+const layout = new ResizeObserver(placeBuild)
+layout.observe($('top')); layout.observe($('build'))
+addEventListener('resize', placeBuild)
 
 // ---------- the top bar ----------
 const game = () => match?.game
@@ -325,6 +338,7 @@ function pick(k: Kind | null) {
     : lock ? `Build ${lock.need} ${KINDS[lock.after].name}s to unlock this (${lock.have}/${lock.need}).` : null
   if (why) { toast(why); sfx.error(); return }
   placing = k
+  if (!k && tipFor?.closest('#build')) hideTip()
   view?.placing(k)
   if (k) sfx.select()
   render()
@@ -411,7 +425,8 @@ function render() {
   if (placing && !now.has(placing)) pick(null)
   seen = now
   $('hint').hidden = !placing
-  if (placing) $('hint').innerHTML = `Place <b>${KINDS[placing].name}</b> on a highlighted spot · <span class="dim">${touch ? 'tap the card again to stop' : 'right-click or Esc to stop'}</span>`
+  if (placing) $('hint').innerHTML = touch ? `Tap a highlighted spot for <b>${KINDS[placing].name}</b>`
+    : `Place <b>${KINDS[placing].name}</b> on a highlighted spot · <span class="dim">right-click or Esc to stop</span>`
 }
 
 // Numbers that move every frame: cash and the open tooltip.
@@ -473,10 +488,14 @@ createView($('stage')).then(v => {
     tipAt = [x, y]
     if (!h) $('tip').hidden = true
   }
-  v.onTap = (wx, wy) => {
+  v.onTap = (wx, wy, sx, sy) => {
     const g = game()
     if (!g || !me || match?.phase !== 'playing') return
     if (!placing) {
+      // On touch, tapping one of your rooms says what it is doing, like hovering it does with a mouse.
+      const mine = v.roomAt(wx, wy)
+      if (touch && mine?.team === me) { tapTip(() => { tipFor = null; roomTip = mine; tipAt = [sx, sy]; drawTip() }); return }
+      if (touch) hideTip()
       // Tap a rival room to point every mailroom that can reach it there; tap it again to go back to random fire.
       const h = v.roomAt(wx, wy)
       if (h && h.team !== me) {
@@ -486,6 +505,7 @@ createView($('stage')).then(v => {
       }
       return
     }
+    if (tipFor) hideTip() // the card's tip has done its job once you start placing
     const [c, r] = KINDS[placing].wall ? v.wallSpot(wx, wy) : v.spot(wx, wy, KINDS[placing].w)
     if (c < 0) return // a click elsewhere just pans or does nothing
     const why = canBuild(g, me, placing, c, r)

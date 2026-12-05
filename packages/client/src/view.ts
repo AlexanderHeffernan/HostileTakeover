@@ -55,7 +55,7 @@ export interface View {
   spot(wx: number, wy: number, w: number): [c: number, r: number]
   /** Where a wall fixture goes for this world point: your facing column and the floor under the pointer. */
   wallSpot(wx: number, wy: number): [c: number, r: number]
-  onTap: (wx: number, wy: number) => void
+  onTap: (wx: number, wy: number, sx: number, sy: number) => void
   onCancel: () => void
   onHover: (h: Hover | null, sx: number, sy: number) => void
   /** Forget the match: clear its towers, staff and shots, leaving just the street. */
@@ -784,10 +784,10 @@ export async function createView(host: HTMLElement): Promise<View> {
   // Start with both towers and the gap between them filling the width, the grass low on the screen.
   // Frame from one cell left of blue's tower to one cell right of red's.
   const span = (TOWER_COL.red + TOWER_W + 1 - (TOWER_COL.blue - 1)) * CELL
-  // Leave room at both sides for a build column (Blue's on the left, Red's on the right).
-  const sideBar = (host.clientHeight <= 500 ? 156 : 124) * dpr
-  cam.z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.floor((app.screen.width - 2 * sideBar) / span / STEP) * STEP))
-  cam.x = app.screen.width / 2 - (COLS * CELL / 2) * cam.z
+  // Your build bar runs down the left (your tower is always on the left), so frame the towers in the space beside it.
+  const sideBar = (host.clientHeight <= 500 ? 166 : 236) * dpr
+  cam.z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.floor((app.screen.width - sideBar) / span / STEP) * STEP))
+  cam.x = sideBar + (app.screen.width - sideBar) / 2 - (COLS * CELL / 2) * cam.z
   // Grass sits just above the build bar (about 128 CSS px tall, 96 on landscape phones), so the lobby is never behind it.
   const groundY = () => app.screen.height - 40 * dpr
   cam.y = groundY()
@@ -935,7 +935,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     if (pts.size === 1 && moved <= 5) {
       const [x, y] = local(e), [wx, wy] = toWorld(x, y)
       hover = [wx, wy]
-      view.onTap(wx, wy)
+      view.onTap(wx, wy, e.clientX, e.clientY)
     }
     pts.delete(e.pointerId)
     if (pinch && pts.size < 2) { animateZoom(snapTarget(cam.z, cam.z - pinch.z0), pinch.mx, pinch.my); pinch = undefined }

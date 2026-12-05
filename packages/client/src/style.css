@@ -47,7 +47,7 @@ kbd { font: 8px/1 var(--num); color: var(--dim); background: var(--ink); border:
 .rival .stats img { width: 18px; }
 
 /* Down the left, beside your tower (which is always on the left): what you can build, two columns of four. Company rooms at the screen edge, the fight beside them. */
-#build { position: fixed; z-index: 10; top: 50%; transform: translateY(-50%); left: calc(10px + var(--safe-l)); display: flex; align-items: flex-start; gap: 6px; padding: 6px; }
+#build { position: fixed; z-index: 10; top: 50%; left: calc(10px + var(--safe-l)); display: flex; align-items: flex-start; gap: 6px; padding: 6px; }
 #build .col { display: flex; flex-direction: column; gap: 6px; }
 .card { position: relative; width: 104px; height: 92px; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: end; gap: 2px;
   padding: 8px 4px 5px; border: 2px solid var(--ink); background: #2b2739; box-shadow: inset 0 0 0 1px #423d5a; cursor: pointer; color: var(--text); }
@@ -131,13 +131,17 @@ kbd { font: 8px/1 var(--num); color: var(--dim); background: var(--ink); border:
   .row b { font-size: 12px; }
   .row small { font-size: 16px; }
   .rival .stats { padding: 3px 8px; font-size: 16px; gap: 8px; }
-  #build { gap: 4px; padding: 4px; }
-  #build .col { gap: 4px; }
-  .card { width: 72px; height: 64px; padding: 5px 2px 3px; }
+  #build { gap: 3px; padding: 4px; }
+  #build .col { gap: 3px; }
+  #hint { max-width: 60vw; white-space: normal; text-align: center; padding: 4px 10px; }
+  .card { width: 72px; height: 58px; padding: 4px 2px 3px; }
   .card img { height: 24px; max-width: 64px; }
   .card .name { font-size: 14px; }
   .card .cost { font-size: 7px; }
   .card > kbd { display: none; }
+  /* No room for the II 0/6 badge: the progress bar alone runs along the card's top edge (tap the card for the count). */
+  .card .next em { display: none; }
+  .card .next b { top: 2px; bottom: auto; left: 3px; right: 3px; height: 2px; }
   #bell small { font-size: 16px; }
   #bell b { font-size: 12px; }
   #announce b { font-size: 20px; }
@@ -232,3 +236,14 @@ kbd { font: 8px/1 var(--num); color: var(--dim); background: var(--ink); border:
   .menu button { padding: 6px 0; } #play { padding: 6px 0; } #quick small { margin-top: 3px; font-size: 14px; }
 }
 @media (max-width: 760px) { #meta .stats div:nth-child(1) { display: none; } }
+
+/* Phones held upright: the towers stand side by side, so the game asks to be turned sideways. */
+#rotate { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: #0e0c16; }
+  #rotate svg { width: 96px; height: 96px; fill: var(--text); animation: turn 2.4s steps(1) infinite; }
+  #rotate .btn { fill: var(--gold); }
+  #rotate p { margin: 0; font: 14px/1.4 var(--num); color: #fff; }
+  #rotate small { font-size: 20px; color: var(--dim); }
+}
+@keyframes turn { 0%, 40% { transform: none; } 50%, 90% { transform: rotate(-90deg); } }
