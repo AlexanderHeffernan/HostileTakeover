@@ -15,7 +15,7 @@
 
   <header id="top" hidden>
     <div class="plate hq">
-      <div class="band"><span id="corp">Corp</span><span id="you"><button id="help" aria-label="Controls">?</button><button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path class="spk" d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z"/><path class="on" d="M8 4h1v4H8zM10 2h1v8h-1z"/><path class="off" d="M7 4h1v1H7zM8 5h1v2H8zM9 4h1v1H9zM7 7h1v1H7zM9 7h1v1H9z"/></svg></button></span></div>
+      <div class="band"><span id="corp">Corp</span><span id="you"><button id="menu" aria-label="Menu">II</button><button id="help" aria-label="Controls">?</button><button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path class="spk" d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z"/><path class="on" d="M8 4h1v4H8zM10 2h1v8h-1z"/><path class="off" d="M7 4h1v1H7zM8 5h1v2H8zM9 4h1v1H9zM7 7h1v1H7zM9 7h1v1H9z"/></svg></button></span></div>
       <div class="row" id="cash"><img src="/icons/cash.png" alt="" /><b id="cash-n">$0</b><small id="cash-r" class="good">+$0/s</small></div>
       <div class="row" id="staff"><img src="/icons/staff.png" alt="" /><b id="staff-n">0</b><small id="staff-d">0 desks</small><i id="recruit-bar"></i></div>
     </div>
@@ -32,12 +32,28 @@
   <div id="welcome" class="plate" hidden></div>
   <div id="banner" hidden></div>
   <div id="announce" hidden></div>
+  <div id="tutor" class="plate" hidden></div>
+  <div id="pause" hidden>
+    <div class="plate box">
+      <h2 id="pause-title">Paused</h2>
+      <p id="pause-note" class="dim"></p>
+      <button id="resume">Resume</button>
+      <button id="p-sound">Sound: on</button>
+      <button id="quit" class="bad-btn">Leave match</button>
+    </div>
+  </div>
   <div id="title" hidden>
     <img id="logo" src="/title.png" alt="Hostile Takeover" />
     <h1 id="logo-text" hidden>Hostile<br />Takeover</h1>
     <p>Build up. Knock them down.</p>
-    <button id="play">Play</button>
-    <small>Two players, one street.</small>
+    <div class="menu">
+      <button id="play" data-go="tutorial">Tutorial<small>New? Start here</small></button>
+      <button data-open="bots">Vs computer</button>
+      <div class="sub" id="bots" hidden><button data-go="easy">Easy</button><button data-go="normal">Normal</button><button data-go="hard">Hard</button></div>
+      <button data-go="quick">Quick match</button>
+      <button data-open="private">Private match</button>
+      <div class="sub" id="private" hidden><button data-go="host">Host</button><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" /><button data-go="join">Join</button></div>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -15,6 +15,8 @@ const SKY_SCALE = 2
 const SLAB = 6 // floor thickness at the bottom of every room, where staff stand
 /** Where staff sit in each room with desks, in px inside its unflipped art. */
 const DESK_X: Partial<Record<Kind, number[]>> = { cubicles: [37, 90], lobby: [146] }
+/** Where a crew stands to run an attack or defence room, at its controls, in px inside the unflipped art (facing the rival). */
+const CREW_X: Partial<Record<Kind, number[]>> = { printroom: [44], breakroom: [33], security: [9], copycenter: [32, 86], mailroom: [42, 92], controlroom: [26, 52] }
 /** Where staff stand to get a drink of water, in px inside the unflipped art. */
 const COOLER_X: Partial<Record<Kind, number>> = { cubicles: 112 } // just in front of the cooler
 // The camera can always see a few floors above the taller tower, however high it gets.
@@ -228,7 +230,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   // Foam puffs along a spray, and splats: each plays its frames once over its life, then goes.
   const foam: { s: Sprite; t0: number; life: number; frames: Texture[] | null; delay: number }[] = []
   // desk: where they sit; away: seconds left on a stretch of the legs before heading back; fast: coffee makes them type faster.
-  interface Worker { box: Container; base: Sprite; team: Sprite; x: number; y: number; tx: number; x0: number; x1: number; desk: number; home: number; away: number; next: number; t: number; fade: number; gone: boolean; walkIn: number; frame: number; fast: boolean }
+  interface Worker { box: Container; base: Sprite; team: Sprite; x: number; y: number; tx: number; x0: number; x1: number; desk: number; home: number; away: number; next: number; t: number; fade: number; gone: boolean; walkIn: number; frame: number; fast: boolean; face: number }
   interface Car { s: Container; x: number; v: number; pan?: number; lights?: Sprite; siren?: ReturnType<StreetAudio['siren']> }
   interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; c: number; s: number; grav: number }
   const rooms = new Map<string, RoomView>()
@@ -241,13 +243,18 @@ export async function createView(host: HTMLElement): Promise<View> {
   const tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = []
   let last: Game | undefined, me: Team = 'blue', placingKind: Kind | null = null, hover: [number, number] | null = null
   let now = 0, shake = 0, first = true
+  // Your tower is always on the left: playing red, the whole world is drawn mirrored about its middle.
+  let flip = false
+  const MID = (COLS * CELL) / 2
+  const sgn = () => (flip ? -1 : 1)
 
   const sprite = (t: Texture | null) => { const s = new Sprite(t ?? Texture.EMPTY); return s }
   function roomBox(k: Kind, team: Team) {
     const box = new Container()
     const base = box.addChild(sprite(roomTex[k].base)), tm = box.addChild(sprite(roomTex[k].team))
     tm.tint = TEAM_TINT[team]
-    if (team === 'red' && k !== 'recruiting') { box.scale.x = -1; box.pivot.x = KINDS[k].w * CELL } // mirrored so guns face blue; Recruiting keeps its sign readable
+    // Red's rooms are mirrored so their guns face blue. Recruiting has a sign, so it is only mirrored to undo a mirrored world.
+    if (k === 'recruiting' ? flip : team === 'red') { box.scale.x = -1; box.pivot.x = KINDS[k].w * CELL }
     return { box, base, team: tm }
   }
 
@@ -329,7 +336,7 @@ export async function createView(host: HTMLElement): Promise<View> {
   const breaks = new Map<string, number[]>()
   function syncWorkers(g: Game, hired: Set<Team>) {
     if (!staffFrames) return
-    const want = new Map<string, { x0: number; x1: number; y: number; desk: number; team: Team; fast: boolean }>()
+    const want = new Map<string, { x0: number; x1: number; y: number; desk: number; team: Team; fast: boolean; face: number }>()
     breaks.clear()
     for (const team of TEAMS) {
       const s = g.sides[team], w = working(s)
@@ -338,8 +345,9 @@ export async function createView(host: HTMLElement): Promise<View> {
         if (!n) continue
         const fast = caffeinated(s, rm), spots = breakSpots(g, team, rm)
         for (let i = 0; i < n; i++) {
-          const dx = DESK_X[rm.k]?.[i] ?? r.w / 2
-          want.set(`${place(team, rm)}:${i}`, { x0: r.x + 10, x1: r.x + r.w - 10, y: r.y + r.h - SLAB, desk: roomX(team, rm, dx), team, fast })
+          const crew = CREW_X[rm.k], dx = crew?.[i] ?? DESK_X[rm.k]?.[i] ?? r.w / 2
+          // Crews stand at the controls facing the machine, which faces the rival.
+          want.set(`${place(team, rm)}:${i}`, { x0: r.x + 10, x1: r.x + r.w - 10, y: r.y + r.h - SLAB, desk: roomX(team, rm, dx), team, fast, face: crew ? (team === 'red' ? -1 : 1) : 1 })
           breaks.set(`${place(team, rm)}:${i}`, spots)
         }
       }
@@ -351,7 +359,7 @@ export async function createView(host: HTMLElement): Promise<View> {
         const base = box.addChild(new Sprite(staffFrames[0])), team = box.addChild(new Sprite(staffTeamFrames?.[0] ?? Texture.EMPTY))
         base.anchor.set(0.5, 1); team.anchor.set(0.5, 1)
         team.tint = TEAM_TINT[w.team]
-        v = { box, base, team, x: w.desk, y: w.y, tx: w.desk, x0: w.x0, x1: w.x1, desk: w.desk, home: w.y, away: 0, next: 4 + Math.random() * 16, t: Math.random() * 3, fade: 0, gone: false, walkIn: 0, frame: 0, fast: w.fast }
+        v = { box, base, team, x: w.desk, y: w.y, tx: w.desk, x0: w.x0, x1: w.x1, desk: w.desk, home: w.y, away: 0, next: 4 + Math.random() * 16, t: Math.random() * 3, fade: 0, gone: false, walkIn: 0, frame: 0, fast: w.fast, face: w.face }
         if (!first && hired.has(w.team)) {
           // Arrive from your own edge of the screen and walk along the pavement to the lobby door.
           hired.delete(w.team)
@@ -365,7 +373,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       }
       // A desk that moved (its room rebuilt elsewhere) means walking back to the new one.
       if (v.desk !== w.desk && !v.walkIn) { v.x = w.desk; v.tx = w.desk; v.away = 0 }
-      Object.assign(v, { x0: w.x0, x1: w.x1, desk: w.desk, home: w.y, fast: w.fast })
+      Object.assign(v, { x0: w.x0, x1: w.x1, desk: w.desk, home: w.y, fast: w.fast, face: w.face })
       if (!v.walkIn) v.y = w.y
     }
     for (const [key, v] of workers) if (!want.has(key)) v.gone = true
@@ -401,7 +409,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       } else {
         // Working: typing, faster on coffee. Every so often, get up.
         v.frame = Math.floor(v.t * (v.fast ? 7 : 3.5)) % 3 === 0 ? 0 : 2
-        v.box.scale.x = 1
+        v.box.scale.x = v.face
         v.next -= dt
         if (v.next <= 0) {
           v.next = 10 + Math.random() * 15
@@ -455,7 +463,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       const c = cars[i]
       c.x += c.v * dt
       c.s.x = Math.round(c.x)
-      const pan = ((c.x * cam.z + cam.x) / sw) * 2 - 1
+      const pan = (toScreen(c.x) / sw) * 2 - 1
       if (c.pan !== undefined && Math.sign(c.pan) !== Math.sign(pan) && !c.siren) view.sound.pass(Math.sign(c.v), hear * (c.s.parent === nearTraffic ? 1 : 0.6))
       c.pan = pan
       if (c.lights) c.lights.texture = policeLights![Math.floor(now * 6) % 2]
@@ -637,8 +645,9 @@ export async function createView(host: HTMLElement): Promise<View> {
           ghostTeam.texture = roomTex[placingKind].team ?? Texture.EMPTY
           ghostTeam.tint = TEAM_TINT[me]
           ghostBase.tint = ok ? 0xffffff : 0xff8070
-          ghost.scale.x = me === 'red' ? -1 : 1
-          ghost.pivot.x = me === 'red' ? w * CELL : 0
+          const mirror = placingKind === 'recruiting' ? flip : me === 'red'
+          ghost.scale.x = mirror ? -1 : 1
+          ghost.pivot.x = mirror ? w * CELL : 0
           ghost.position.set((TOWER_COL[me] + c) * CELL, -(r + 1) * CELL)
           ghost.visible = true
           marks.rect((TOWER_COL[me] + c) * CELL, -(r + 1) * CELL, w * CELL, CELL).stroke({ width: 2, color: ok ? 0x7ed957 : 0xe0483d })
@@ -739,14 +748,16 @@ export async function createView(host: HTMLElement): Promise<View> {
     }
     shake = Math.max(0, shake - dt * 20)
     const sx = shake ? (Math.random() - 0.5) * shake * dpr : 0, sy = shake ? (Math.random() - 0.5) * shake * dpr : 0
-    world.scale.set(cam.z)
-    world.position.set(Math.round(cam.x + sx), Math.round(cam.y + sy))
-    // The sky drifts slowly and sits a little behind the towers as you pan (parallax).
-    sky.tilePosition.x = Math.round((-cam.x / cam.z) * 0.3 - now * 3) * SKY_SCALE
-    if (cityFar) cityFar.tilePosition.x = Math.round((-cam.x / cam.z) * 0.08 / CITY_SCALE) * CITY_SCALE
-    if (deck) deck.tilePosition.x = Math.round((-cam.x / cam.z) * 0.2 / 2 - now * 2) * 2
+    world.scale.set(flip ? -cam.z : cam.z, cam.z)
+    world.position.set(Math.round(cam.x + (flip ? 2 * MID * cam.z : 0) + sx), Math.round(cam.y + sy))
+    // The sky drifts slowly and sits a little behind the towers as you pan (parallax). pan: the screen's left edge, in world px
+    // as if unmirrored; offsets flip with the world so the parallax runs the right way on screen.
+    const pan = -cam.x / cam.z, k = sgn()
+    sky.tilePosition.x = Math.round(k * pan * 0.3 - now * 3) * SKY_SCALE
+    if (cityFar) cityFar.tilePosition.x = Math.round(k * pan * 0.08 / CITY_SCALE) * CITY_SCALE
+    if (deck) deck.tilePosition.x = Math.round(k * pan * 0.2 / 2 - now * 2) * 2
     const sw = app.screen.width
-    if (moon) moon.position.set(Math.round((sw * SPACE.moonX - cam.x) / cam.z + (cam.x / cam.z) * 0.03), -SPACE.moon * CELL)
+    if (moon) moon.position.set(Math.round(toWorld(sw * SPACE.moonX, 0)[0] - k * pan * 0.03), -SPACE.moon * CELL)
     if (sat) {
       satX += dt * 22
       if (satX > WORLD.x1 + 1500) satX = WORLD.x0 - 1500 - Math.random() * 3000
@@ -755,7 +766,7 @@ export async function createView(host: HTMLElement): Promise<View> {
     for (const c of lowClouds) {
       c.x += c.v * dt
       if (c.x > WORLD.x1 + 900) c.x = WORLD.x0 - 900
-      c.s.x = Math.round(c.x + (cam.x / cam.z) * 0.15)
+      c.s.x = Math.round(c.x - k * pan * 0.15)
     }
     trailFx.clear()
     if (planeImg && planeLights) {
@@ -787,7 +798,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       twinkleFx.rect(s.x, s.y, 1, 1).fill({ color: 0xffffff, alpha: a })
       if (a > 0.7) twinkleFx.rect(s.x - 1, s.y, 3, 1).rect(s.x, s.y - 1, 1, 3).fill({ color: 0xdfe8ff, alpha: (a - 0.7) * 2 })
     }
-    if (cityMid) cityMid.tilePosition.x = Math.round((-cam.x / cam.z) * 0.16 / CITY_SCALE) * CITY_SCALE
+    if (cityMid) cityMid.tilePosition.x = Math.round(k * pan * 0.16 / CITY_SCALE) * CITY_SCALE
     stepCars(dt)
     stepWorkers(dt)
     draw(dt)
@@ -802,7 +813,9 @@ export async function createView(host: HTMLElement): Promise<View> {
     const r = el.getBoundingClientRect(), k = el.width / (r.width || 1)
     return [(e.clientX - r.left) * k, (e.clientY - r.top) * k] as const
   }
-  const toWorld = (x: number, y: number) => [(x - cam.x) / cam.z, (y - cam.y) / cam.z] as const
+  const view_ = (wx: number) => (flip ? 2 * MID - wx : wx) // world x to on-screen (camera) x, and back: it is its own inverse
+  const toWorld = (x: number, y: number) => [view_((x - cam.x) / cam.z), (y - cam.y) / cam.z] as const
+  const toScreen = (wx: number) => cam.x + view_(wx) * cam.z
   const mid = () => { const [a, b] = [...pts.values()]; return [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y)] as const }
   function roomAt(wx: number, wy: number): Hover | null {
     if (!last) return null
@@ -906,6 +919,14 @@ export async function createView(host: HTMLElement): Promise<View> {
   const artCache = new Map<string, HTMLCanvasElement>()
   const view: View = {
     update(g, team) {
+      if ((team === 'red') !== flip) {
+        // Seen from the other side now: every sprite's mirroring changes, so start them again.
+        flip = team === 'red'
+        for (const r of rooms.values()) r.box.destroy({ children: true })
+        for (const w of walls.values()) w.box.destroy({ children: true })
+        rooms.clear(); walls.clear(); artCache.clear()
+        first = true
+      }
       me = team
       const hired = new Set(g.ev.flatMap(e => (e.e === 'hire' ? [e.team] : [])))
       const tall = Math.max(...TEAMS.flatMap(t => g.sides[t].rooms.map(o => o.r)))
@@ -932,7 +953,7 @@ export async function createView(host: HTMLElement): Promise<View> {
       if (!last) return
       const top = Math.max(...last.sides[me].rooms.map(o => o.r))
       anim = undefined
-      cam.x = app.screen.width / 2 - (TOWER_COL[me] + TOWER_W / 2) * CELL * cam.z
+      cam.x = app.screen.width / 2 - view_((TOWER_COL[me] + TOWER_W / 2) * CELL) * cam.z
       cam.y = Math.max(groundY(), app.screen.height * 0.3 + (top + 2) * CELL * cam.z)
       clampPan()
     },
@@ -953,14 +974,15 @@ export async function createView(host: HTMLElement): Promise<View> {
     onCancel: () => {},
     onHover: () => {},
     art(k, team) {
-      const key = `${k}:${team}`
+      const key = `${k}:${team}:${flip}`
       let c = artCache.get(key)
       if (c) return c
       c = document.createElement('canvas')
       const { base, team: tm } = roomArt[k]
       c.width = base?.width ?? (KINDS[k].wall ? WALL_W : KINDS[k].w * CELL); c.height = base?.height ?? CELL
       const g = c.getContext('2d')!
-      if (team === 'red' && k !== 'recruiting') { g.translate(c.width, 0); g.scale(-1, 1) }
+      // As it looks on screen: red's rooms face left in a world drawn with blue on the left, and right when you are red.
+      if (k !== 'recruiting' && (team === 'red') !== flip) { g.translate(c.width, 0); g.scale(-1, 1) }
       if (base) g.drawImage(base, 0, 0)
       if (tm) {
         // Multiply the grey mask by the team colour, the same as Pixi's tint.

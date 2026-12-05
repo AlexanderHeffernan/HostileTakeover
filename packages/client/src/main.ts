@@ -1,9 +1,9 @@
 import '@fontsource/press-start-2p/400.css'
 import '@fontsource/vt323/400.css'
 import './style.css'
-import { TEAMS, type MatchState, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
+import { TEAMS, type MatchState, type Mode, type ServerMsg, type Team } from '../../shared/src/protocol.ts'
 import {
-  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HR_CAP, hrRoom, income, INSURANCE, OPEN_AT, open, KINDS, ATTACKS, AFTER_BELL, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
+  act, at, BAILOUT, bailedOut, BUILDABLE, caffeinated, canBuild, COFFEE, deskRate, desks, FLOOR_BONUS, GROWTH, HELD, HR_CAP, hrRoom, income, INSURANCE, jobs, manned, OPEN_AT, open, KINDS, ATTACKS, AFTER_BELL, locked, DRONE, LOB, PRINT, notRecruiting, other, price, range, RECRUIT, recruiters, roomRate, working,
   step, type Action, type Game, type Kind, type Room,
 } from '../../shared/src/game.ts'
 import { createView, type Hover, type View } from './view.ts'
@@ -39,13 +39,17 @@ let snapAt = performance.now()
 // ---------- connection ----------
 // The seat token lives per tab, so a refresh keeps your side but a second tab is a second player.
 let auto = false // joined by itself after a refresh mid-match, not by pressing Play
+let mode: Mode | undefined // what the player picked on the title card
+let joining = false // waiting to hear whether a join code was good
 function connect() {
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
   ws = sock
-  sock.onopen = () => { retry = 0; sock.send(JSON.stringify({ t: 'hello', token: sessionStorage.getItem('seat') ?? undefined })) }
+  sock.onopen = () => { retry = 0; sock.send(JSON.stringify({ t: 'hello', token: sessionStorage.getItem('seat') ?? undefined, mode })) }
   sock.onmessage = e => {
+    if (ws !== sock) return
     const m = JSON.parse(e.data) as ServerMsg
-    if (m.t === 'err') { toast(m.msg); sfx.error(); return }
+    if (m.t === 'err') { toast(m.msg); sfx.error(); if (joining) { joining = false; leave() } return }
+    joining = false
     if (m.t === 'welcome') { sessionStorage.setItem('seat', m.token); me = m.team }
     // A refresh brought us back, but the match we were in is over: go back to the title instead of queueing for a new one.
     if (auto && m.match.phase !== 'playing') { auto = false; leave(); return }
@@ -70,12 +74,18 @@ function connect() {
     setTimeout(connect, Math.min(5000, 400 * 2 ** retry++))
   }
 }
+/** Back to the title card: drop the connection and everything on screen about the match. */
 function leave() {
   const sock = ws
   ws = undefined
   sock?.close()
   sessionStorage.removeItem('seat'); sessionStorage.removeItem('live')
+  match = undefined; pauseOpen = false; tutor = 0
+  if (placing) { placing = null; view?.placing(null) }
+  for (const id of ['top', 'build', 'rival', 'card', 'pause', 'tutor', 'bell', 'hint', 'banner']) $(id).hidden = true
+  $('title').classList.remove('out')
   $('title').hidden = false
+  musicPhase(1)
 }
 const send = (a: Action) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'act', a }))
 
@@ -133,7 +143,7 @@ function sounds(g: Game) {
     else if (e.e === 'hire' && e.team === me) sfx.hire()
     if (e.e === 'unbolt' && e.burnt) toast(e.team === me ? `Your ${KINDS[e.k].name} on floor ${e.r} burnt out.` : `Their ${KINDS[e.k].name} on floor ${e.r} burnt out.`)
     if (e.e === 'destroy' && e.team === me && e.k !== 'lobby') toast(`${KINDS[e.k].name} ${e.fell ? 'collapsed' : 'destroyed'}.${e.fled ? ` ${e.fled} staff fled to the lobby.` : ''}${e.payout ? ` Insurance paid ${money(e.payout)}.` : ''}`)
-    if (e.e === 'open') { sfx.bell(); announce('Market open', 'Attack rooms are in your build bar') }
+    if (e.e === 'open') { sfx.bell(); announce('Market open', 'Attacks and defences are in your build bar') }
     if (e.e === 'unlock' && e.team === me) { sfx.unlock(); announce(`New: ${KINDS[e.k].name}`, KINDS[e.k].blurb) }
   }
 }
@@ -143,7 +153,7 @@ function welcome() {
   if (!view) { greet = true; return } // say hello once the game is on screen, not under the loading screen
   greet = false
   const w = $('welcome')
-  w.innerHTML = `<p class="who ${me}">You are ${NAME[me!]}</p><p>Your tower is on the ${me === 'blue' ? 'left' : 'right'}. Build up and take ${NAME[other(me!)]} down.</p>`
+  w.innerHTML = `<p class="who ${me}">You are ${NAME[me!]}</p><p>Your tower is on the left. Build up and take ${NAME[other(me!)]} down.</p>`
   w.hidden = false
   w.style.animation = 'none'; void w.offsetWidth; w.style.animation = ''
   setTimeout(() => { w.hidden = true }, 3000)
@@ -186,8 +196,8 @@ function drawTip() {
   if (tipFor) {
     const r = tipFor.getBoundingClientRect()
     if (tipFor.closest('#build')) {
-      // Build cards run down the side, so their tip opens beside them, toward the middle of the screen.
-      x = me === 'red' ? r.left - w - 10 : r.right + 10
+      // Build cards run down the left, so their tip opens to their right.
+      x = r.right + 10
       y = Math.min(window.innerHeight - h - 8, r.top + r.height / 2 - h / 2)
     } else {
       const below = r.top < window.innerHeight / 2
@@ -219,9 +229,9 @@ tipOn($('cash'), () => `<h3>Cash</h3>
   <p>Earning <b class="good">${rate(income(side()))}</b>.</p>
   <p class="dim">Staff at desks earn it. Higher floors and coffee pay more.</p>`)
 tipOn($('staff'), () => {
-  const s = side(), d = desks(s), why = notRecruiting(s)
+  const s = side(), d = jobs(s), why = notRecruiting(s), crew = d - desks(s)
   return `<h3>Staff</h3>
-    <p>${Math.min(s.staff, d)} of ${d} desks filled.</p>
+    <p>${Math.min(s.staff, d)} of ${d} jobs filled${crew ? ` (${crew} running machines)` : ''}.</p>
     ${s.staff > d ? `<p class="bad">${s.staff - d} waiting in the lobby. Build Cubicles.</p>` : ''}
     <p class="${why ? 'bad' : 'good'}">${why ?? `Next hire in ${Math.ceil(s.hire)}s.`}</p>`
 })
@@ -233,7 +243,7 @@ $('mute').classList.toggle('off', isMuted())
 tipOn($('mute'), () => `<h3>Sound <kbd>M</kbd></h3><p>${isMuted() ? 'Off' : 'On'}.</p>`)
 tipOn($('help'), () => `<h3>Controls</h3>
   <p><kbd>1</kbd>–<kbd>4</kbd> rooms · <kbd>Q</kbd> <kbd>W</kbd> attacks · <kbd>E</kbd> <kbd>R</kbd> defences</p>
-  <p>Drag to pan · scroll to zoom · <kbd>F</kbd> find your tower</p>
+  <p>Drag to pan · scroll to zoom · <kbd>F</kbd> find your tower · <kbd>Esc</kbd> menu</p>
   <p>Click a rival room to target it</p>`)
 
 // ---------- the build bar ----------
@@ -242,7 +252,7 @@ function buildHtml(k: Kind) {
   const tiers = SLOTS.find(ks => ks.includes(k))!
   const other_ = tiers.find(o => o !== k && available(o))
   return `<h3>${info.name} <kbd>${KEY[k].toUpperCase()}</kbd></h3>
-    <p class="meta"><span class="${side().cash < cost ? 'bad' : 'good'}">${money(cost)}</span>${info.wall ? ' · on your outer wall' : info.w > 1 ? ` · ${info.w} cells` : ''}${bailedOut(g, me!) ? ' · <span class="good">20% off</span>' : ''}</p>
+    <p class="meta"><span class="${side().cash < cost ? 'bad' : 'good'}">${money(cost)}</span>${info.wall ? ' · on your outer wall' : info.w > 1 ? ` · ${info.w} cells` : ''}${info.crew ? ` · needs ${info.crew} staff` : ''}${bailedOut(g, me!) ? ' · <span class="good">20% off</span>' : ''}</p>
     <p>${info.blurb}</p>
     ${COUNTER[k] ? `<p class="dim">${COUNTER[k]}</p>` : ''}
     ${nextUp(k)}
@@ -325,18 +335,33 @@ function render() {
   for (const id of ['top', 'build', 'rival', 'you']) $(id).hidden = !g
   if (match.phase === 'waiting') {
     card.hidden = false
-    card.innerHTML = `<p class="you ${me}">You are ${NAME[me]}</p><p>Waiting for another player<span class="dots"></span></p><p class="dim">Send a friend this link.</p>`
+    const code = match.code
+    card.innerHTML = code
+      ? `<p class="you ${me}">Private match</p><p>Your code is <b class="code">${code}</b></p><p class="dim">Your friend picks Private match, then Join with it.</p><button id="back">Cancel</button>`
+      : `<p class="you ${me}">You are ${NAME[me]}</p><p>Waiting for another player<span class="dots"></span></p><button id="back">Cancel</button>`
+    $('back').onclick = () => { sfx.click(); leave() }
   } else if (match.phase === 'ended') {
     const won = g?.winner === me
     card.hidden = false
-    card.innerHTML = `<p class="big ${won ? 'good' : 'bad'}">${g?.winner ? (won ? 'Hostile takeover complete!' : 'Your company went under.') : 'Match over'}</p><p>${match.ended ?? ''}</p><button id="again">Find a new match</button>`
-    $('again').onclick = () => { sessionStorage.removeItem('seat'); sfx.click(); ws?.send(JSON.stringify({ t: 'requeue' })) }
+    card.innerHTML = `<p class="big ${won ? 'good' : 'bad'}">${g?.winner ? (won ? 'Hostile takeover complete!' : 'Your company went under.') : 'Match over'}</p><p>${match.ended ?? ''}</p><button id="again">Play again</button> <button id="back">Menu</button>`
+    // Again in the same mode; a private match hosts a new code.
+    $('again').onclick = () => { sessionStorage.removeItem('seat'); sfx.click(); tutor = 0; ws?.send(JSON.stringify({ t: 'requeue', mode: mode?.k === 'join' ? { k: 'host' } : mode })) }
+    $('back').onclick = () => { sfx.click(); leave() }
+    pauseOpen = false
     if (placing) { placing = null; view?.placing(null) }
   } else {
     const theirs = match.seats.find(s => s.team !== me)
     card.hidden = !(theirs && !theirs.connected)
     if (!card.hidden) card.innerHTML = `<p>${NAME[other(me)]} lost connection<span class="dots"></span></p>`
   }
+  $('pause').hidden = !pauseOpen || !playing
+  if (pauseOpen) {
+    const solo = match.mode.k === 'bot'
+    $('pause-title').textContent = solo ? 'Paused' : 'Menu'
+    $('pause-note').textContent = solo ? '' : 'The match keeps going while this is open.'
+    $('p-sound').textContent = `Sound: ${isMuted() ? 'off' : 'on'}`
+  }
+  coach()
   if (!g) return
   if (built !== me && view) { setupBuildBar(); built = me }
   $('top').className = me
@@ -384,12 +409,12 @@ function frame() {
     $('cash-n').textContent = money(cashNow())
     $('cash-r').textContent = `+${rate(income(s))}`
     $('staff-n').textContent = String(s.staff)
-    const hrFull = recruiters(s) > 0 && s.staff >= hrRoom(s) && s.staff < desks(s)
-    $('staff-d').textContent = s.staff > desks(s) ? `${s.staff - desks(s)} need desks` : hrFull ? 'HR full!' : `${Math.min(s.staff, desks(s))}/${desks(s)} desks`
+    const j = jobs(s), hrFull = recruiters(s) > 0 && s.staff >= hrRoom(s) && s.staff < j
+    $('staff-d').textContent = s.staff > j ? `${s.staff - j} need desks` : hrFull ? 'HR full!' : `${Math.min(s.staff, j)}/${j} jobs`
     $('staff').classList.toggle('alert', hrFull)
     // Before the opening bell, a countdown; it goes once the market opens.
-    const g = game()!, left = Math.ceil(OPEN_AT - g.t)
-    $('bell').hidden = open(g) || match!.phase !== 'playing'
+    const g = game()!, left = Math.ceil(g.bell - g.t)
+    $('bell').hidden = open(g) || match!.phase !== 'playing' || g.bell >= HELD
     if (!$('bell').hidden) $('bell').innerHTML = `<small>Market opens in</small><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>`
   }
   if (tipFor || roomTip) drawTip()
@@ -406,7 +431,10 @@ function roomHtml(team: Team, rm: Room) {
   const lines = [`<h3>${info.name} <span class="tag ${team}">${team === me ? 'You' : NAME[team]}</span></h3>`,
     `<p class="meta">${Math.ceil(live.hp)}/${info.hp} hp</p>`]
   if (info.desks) lines.push(`<p>${n}/${info.desks} staff · ${rate(n * roomRate(g.sides[team], live))}${caffeinated(g.sides[team], live) ? ' <span class="good">+coffee</span>' : ''}</p>`)
-  else if (live.k !== 'frame') lines.push(`<p>${info.blurb}</p>`)
+  else if (info.crew) {
+    lines.push(`<p>${n}/${info.crew} crew</p>`)
+    if (!manned(working(g.sides[team]), live)) lines.push(`<p class="bad">Idle: needs ${info.crew - n} more staff.</p>`)
+  } else if (live.k !== 'frame') lines.push(`<p>${info.blurb}</p>`)
   if (team !== me && match?.phase === 'playing') lines.push(g.sides[me!].target === live.id
     ? `<p class="bad">Targeted. Click again to stop.</p>` : `<p class="dim">Click to target it.</p>`)
   return lines.join('')
@@ -417,7 +445,7 @@ window.addEventListener('keydown', e => {
   if (!match?.game || match.phase !== 'playing') return
   const k = e.key.toLowerCase()
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-  if (k === 'escape') pick(null)
+  if (k === 'escape') { if (placing) pick(null); else setPause(!pauseOpen) }
   else if (k === 'm') $('mute').click()
   else if (k === 'f') view?.focus()
   else if (SLOT_KEYS.includes(k) && k.length === 1) slotKey(SLOT_KEYS.indexOf(k))
@@ -458,22 +486,110 @@ createView($('stage')).then(v => {
   if (greet) welcome()
   render()
   // Coming back to a match in progress (a refresh) goes straight in. Otherwise: the opening shot, then the title card.
-  if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { auto = !!sessionStorage.getItem('live'); connect(); return }
+  if (sessionStorage.getItem('live') || new URLSearchParams(location.search).has('play')) { auto = !!sessionStorage.getItem('live'); mode = { k: 'quick' }; connect(); return }
   v.intro().then(() => {
     $('title').hidden = false
     $('play').focus()
   })
 })
+// A link with ?join=CODE opens the private match row with the code filled in.
+{
+  const code = new URLSearchParams(location.search).get('join')
+  if (code) { ($('code') as HTMLInputElement).value = code.toUpperCase().slice(0, 4); $('private').hidden = false }
+}
 // The logo may have failed before this script ran, so check as well as listen.
 const noLogo = () => { $('logo').hidden = true; $('logo-text').hidden = false }
 const logo = $('logo') as HTMLImageElement
 if (logo.complete && !logo.naturalWidth) noLogo(); else logo.addEventListener('error', noLogo)
-$('play').addEventListener('click', () => {
+function start(m: Mode) {
   sfx.click()
+  mode = m
+  joining = m.k === 'join'
+  tutor = m.k === 'bot' && m.level === 'tutorial' ? 1 : 0
   $('title').classList.add('out')
   setTimeout(() => { $('title').hidden = true }, 300)
   connect()
+}
+for (const b of document.querySelectorAll<HTMLElement>('#title [data-open]')) b.addEventListener('click', () => {
+  sfx.click()
+  const sub = $(b.dataset.open!), open_ = sub.hidden
+  for (const o of document.querySelectorAll<HTMLElement>('#title .sub')) o.hidden = true
+  for (const o of document.querySelectorAll<HTMLElement>('#title [data-open]')) o.classList.remove('on')
+  sub.hidden = !open_
+  b.classList.toggle('on', open_)
+  if (open_ && b.dataset.open === 'private') ($('code') as HTMLInputElement).focus()
 })
+for (const b of document.querySelectorAll<HTMLElement>('#title [data-go]')) b.addEventListener('click', () => {
+  const go = b.dataset.go!
+  if (go === 'quick' || go === 'host') return start({ k: go })
+  if (go === 'join') {
+    const code = ($('code') as HTMLInputElement).value.trim().toUpperCase()
+    if (!/^[A-Z]{4}$/.test(code)) { toast('Type the 4-letter code first.'); sfx.error(); return }
+    return start({ k: 'join', code })
+  }
+  start({ k: 'bot', level: go as 'tutorial' | 'easy' | 'normal' | 'hard' })
+})
+$('code').addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Enter') document.querySelector<HTMLElement>('[data-go="join"]')!.click() })
+
+// ---------- the pause menu: against the computer it stops the clock; online the match carries on ----------
+let pauseOpen = false
+function setPause(on: boolean) {
+  if (!match || match.phase !== 'playing') return
+  pauseOpen = on
+  if (match.mode.k === 'bot') ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'pause', on }))
+  if (on && placing) pick(null)
+  sfx.click()
+  render()
+}
+$('menu').addEventListener('click', () => setPause(true))
+$('resume').addEventListener('click', () => setPause(false))
+$('p-sound').addEventListener('click', () => { $('mute').click(); render() })
+$('quit').addEventListener('click', () => {
+  sfx.click()
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'quit' }))
+  leave()
+})
+// Switching away from a game against the computer pauses it.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && match?.mode.k === 'bot' && !pauseOpen) setPause(true) })
+
+// ---------- the tutorial: one instruction at a time, each done by doing it ----------
+let tutor = 0 // the step on screen, from 1; 0 when there is no tutorial
+interface Step { say: string; slot?: number; done?: (g: Game) => boolean; button?: string; ring?: true }
+const has = (g: Game, k: Kind) => [...g.sides[me!].rooms, ...g.sides[me!].walls].some(o => o.k === k)
+const STEPS: Step[] = [
+  { say: 'This is your company. Your <b>lobby</b> is at the bottom left. The rival is on the right. Knock out their lobby to win.', button: 'Next' },
+  { say: 'Staff earn cash at desks. Build <b>Cubicles</b> on the floor above your lobby: press <b>2</b> or tap the card, then tap a spot.', slot: 1, done: g => has(g, 'cubicles') },
+  { say: 'Build a <b>Recruiting</b> room <b>(3)</b>. It brings in new staff for free, up to 6 per room.', slot: 2, done: g => has(g, 'recruiting') },
+  { say: 'Watch them walk in and take the desks. Wait for <b>3 staff</b>.', done: g => g.sides[me!].staff >= 3 },
+  { say: 'Rooms need support under them. A <b>Steel Frame (1)</b> is a cheap way to hold up the next floor. Build one.', slot: 0, done: g => has(g, 'frame') },
+  { say: 'A <b>Coffee Room (4)</b> makes desks next to it earn 50% more. Build one beside your Cubicles.', slot: 3, done: g => has(g, 'coffee') },
+  { say: 'In a real match the market opens after 1:30, and then the fighting starts. Ready?', button: 'Open the market', ring: true },
+  { say: 'Build a <b>Print Room (Q)</b>. It fires paper straight across its floor. Like every attack room, it needs a staff member to run it.', slot: 4, done: g => has(g, 'printroom') },
+  { say: 'Paper burns up in a <b>Firewall (E)</b>, bolted to the outside of a floor. Put one on a floor the rival can hit.', slot: 6, done: g => has(g, 'firewall') },
+  { say: 'Snacks and drones fly over walls. <b>Security (R)</b> foams them out of the air. Build one.', slot: 7, done: g => has(g, 'security') },
+  { say: 'Tap a rival room to <b>focus</b> your attacks on it. Tap it again to stop.', done: g => g.sides[me!].target !== null },
+  { say: 'Build six of a room to unlock its bigger version. Keep growing, keep staff coming, and take their lobby. Good luck!', button: 'Got it' },
+]
+function coach() {
+  const box = $('tutor'), g = game()
+  for (const c of document.querySelectorAll('.card.pulse')) c.classList.remove('pulse')
+  if (!tutor || !g || match?.phase !== 'playing' || tutor > STEPS.length) { box.hidden = true; return }
+  let step = STEPS[tutor - 1]
+  while (step.done?.(g)) { tutor++; sfx.unlock(); if (tutor > STEPS.length) { box.hidden = true; return } step = STEPS[tutor - 1] }
+  if (box.dataset.step !== String(tutor)) {
+    box.dataset.step = String(tutor)
+    box.innerHTML = `<span class="n">${tutor} / ${STEPS.length}</span><p>${step.say}</p>${step.button ? `<button>${step.button}</button>` : ''}`
+    box.querySelector('button')?.addEventListener('click', () => {
+      sfx.click()
+      if (step.ring) play({ k: 'ring' })
+      tutor++
+      render()
+    })
+    box.style.animation = 'none'; void box.offsetWidth; box.style.animation = ''
+  }
+  box.hidden = pauseOpen
+  if (step.slot !== undefined) document.querySelector(`.card[data-slot="${step.slot}"]`)?.classList.add('pulse')
+}
 void __V__
 void TEAMS
 if (location.search.includes('debug')) Object.assign(window, { __g: { get match() { return match }, get me() { return me }, get view() { return view }, get ws() { return ws }, send, act, step, render } })

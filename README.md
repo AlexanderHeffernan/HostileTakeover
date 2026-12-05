@@ -14,6 +14,8 @@ The current release is an early, playable multiplayer build. Open the link, wait
 - A 3-cell-wide building grid that stacks with no height limit. Rooms are 1–3 cells wide and need more than half their width supported
 - Cash and staff economy: staff earn at desks (and escape to the lobby when their room is destroyed), higher floors pay more, coffee rooms boost the desks around them, recruiting rooms bring in new staff (each looks after 6)
 - Attack rooms that fire paper straight across (Print Room, then the three-floor Copy Center), lob snacks a few floors up or down (Break Room) or send drones anywhere (Mailroom). Firewalls (then Server Farms) bolt onto your outermost room and burn up anything that flies into them until they burn out (100 papers, or 250 for a Server Farm); Security (then the Control Room) foams snacks and drones out of the air. Attacks and defences open with the market at 1:30. Build six of a tier to unlock the next; towers collapse when their supports are destroyed
+- Play the tutorial, the computer on Easy, Normal or Hard, a quick match against whoever is waiting, or a private match with a 4-letter code. Your tower is always on the left; against the computer, Esc pauses
+- Attack and defence rooms need staff to run them
 - Every match is logged to `logs/`; `pnpm report` summarises recent games and checks each replays exactly from its seed
 - A 90-second calm before the opening bell, click-to-target rival rooms, insurance payouts on lost rooms, and a bailout discount when you fall 3+ floors behind
 - One art asset per room with a team-colour mask, tinted Blue or Red
